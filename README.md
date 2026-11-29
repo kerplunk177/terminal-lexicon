@@ -36,6 +36,9 @@ https://github.com/kerplunk177/terminal-lexicon/releases/latest/download/module.
    * Use **`Shift + Enter`** if you want to include custom display text (`@g[sterling]{Sterling Interstellar}`).
 4. **Hide spoilers until players earn them:** Click the **Lock** icon next to any entry in the Glossary Manager (or right on its hover tooltip). Locked entries render as scrambled gibberish to players and hide their full descriptions until you unlock them.
 5. **Quick-create missing links:** If you type `@g[new_npc]` while prepping and haven't made that entry yet, it highlights as a pending tag. Right-click it as the GM to open a pre-filled entry form for it immediately.
+<img width="721" height="509" alt="image" src="https://github.com/user-attachments/assets/009d3b0e-523a-40e7-9ef6-f92f2dfe258e" />
+<img width="416" height="245" alt="image" src="https://github.com/user-attachments/assets/2c1a9093-ad42-4bf5-972e-2f763076e618" />
+
 
 ---
 
@@ -51,6 +54,7 @@ The Codex is a freeform canvas where you arrange notes, handouts, rule tables, a
    * **Double-click a card's body** to edit its text directly on the board (`Ctrl + Enter` to save, `Esc` to cancel).
 4. **Add live tools to your GM screen:** Click **`+ Party`**, **`+ Check`**, **`+ Calendar`**, or pick a **Rule Table** from the toolbar to pin interactive widgets onto any board.
 5. **Make room as your board grows:** Drag a card's bottom-right corner to resize it (text and tables scale up proportionally with the box). Need more canvas space? Click **`+Width`** or **`+Height`** in the toolbar, or click the expansion bars along the right and bottom edges of the board.
+<img width="1244" height="850" alt="image" src="https://github.com/user-attachments/assets/d3b395e2-49d0-4fc6-a92c-93b3177e3596" />
 
 ---
 
