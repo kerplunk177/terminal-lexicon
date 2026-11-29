@@ -1,0 +1,232 @@
+<div class="lex-matrix-shell">
+  <!-- Left Column: Category Filters & Custom Category Creator -->
+  <aside class="lex-rail">
+    <div class="lex-rail-title" style="display: flex; justify-content: space-between; align-items: center;">
+      <span>CATEGORIES</span>
+      <button type="button" class="lex-drawer-mini-btn" id="lex-add-category-btn" title="Create New Custom Category">
+        <i class="fa-solid fa-plus"></i>
+      </button>
+    </div>
+
+    <button type="button" 
+            class="lex-filter-item {{#if (eq selectedCategory 'all')}}active{{/if}}" 
+            data-category="all">
+      <i class="fa-solid fa-layer-group"></i> All Entries
+    </button>
+    
+    {{#each categories}}
+      <button type="button" 
+              class="lex-filter-item {{#if (eq ../selectedCategory this.id)}}active{{/if}}" 
+              data-category="{{this.id}}"
+              data-custom="{{this.isCustom}}"
+              title="{{#if this.isCustom}}Left-click: Filter // Right-click: Edit or Delete Category{{else}}Left-click: Filter by {{this.label}}{{/if}}">
+        <i class="{{this.icon}}" style="color: {{this.accentColor}};"></i>
+        <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{this.label}}</span>
+      </button>
+    {{/each}}
+
+    <div class="lex-rail-footer">
+      <button type="button" class="lex-io-btn lex-open-journal-btn" style="width: 100%; margin-bottom: 8px;" title="Open Player-Readable Archive Journal">
+        <i class="fa-solid fa-book-open"></i> Open Journal View
+      </button>
+      <div class="lex-rail-title" style="margin-bottom: 4px;">BACKUP</div>
+      <div style="display: flex; gap: 6px;">
+        <button type="button" class="lex-io-btn lex-export-btn" style="flex: 1;" title="Export Lexicon JSON">
+          <i class="fa-solid fa-file-export"></i> Export
+        </button>
+        <button type="button" class="lex-io-btn lex-import-btn" style="flex: 1;" title="Import Lexicon JSON">
+          <i class="fa-solid fa-file-import"></i> Import
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Middle Column: Entry List -->
+  <section class="lex-directory">
+    <div class="lex-dir-header">
+      <span class="lex-header-label">GLOSSARY ENTRIES</span>
+      <button type="button" class="lex-create-btn">
+        <i class="fa-solid fa-plus"></i> New Entry
+      </button>
+    </div>
+
+    <div class="lex-search-bar">
+      <i class="fa-solid fa-magnifying-glass"></i>
+      <input type="text" class="lex-search-input" value="{{searchQuery}}" placeholder="Search name, key, tag, alias..." autocomplete="off" />
+    </div>
+
+    <div class="lex-term-list">
+      {{#each terms}}
+        <div class="lex-term-row {{#if (eq ../activeTerm.key this.key)}}selected{{/if}}" 
+             data-key="{{this.key}}"
+             data-search="{{this.searchBlob}}">
+          <i class="{{this.displayIcon}} lex-term-cat-icon" style="color: {{this.categoryObj.accentColor}};"></i>
+          <span class="lex-term-name">{{this.name}}</span>
+          
+          <button type="button"
+                  class="lex-quick-copy"
+                  data-key="{{this.key}}"
+                  title="Copy @g[{{this.key}}] tag">
+            <i class="fa-solid fa-copy"></i>
+          </button>
+
+          <button type="button" 
+                  class="lex-quick-lock {{#if this.encrypted}}locked{{/if}}" 
+                  data-key="{{this.key}}" 
+                  data-encrypted="{{this.encrypted}}"
+                  title="{{#if this.encrypted}}Locked / Hidden from Players (Click to Unlock){{else}}Visible to Players (Click to Lock){{/if}}">
+            <i class="fa-solid {{#if this.encrypted}}fa-lock{{else}}fa-lock-open{{/if}}"></i>
+          </button>
+        </div>
+      {{else}}
+        <div class="lex-empty">No entries in this category yet. Click '+ New Entry' to create one.</div>
+      {{/each}}
+    </div>
+  </section>
+
+  <!-- Right Column: Editor -->
+  <main class="lex-editor-pane">
+    {{#if activeTerm}}
+      <form id="lex-editor-form">
+        <div class="lex-form-header" style="display: flex; justify-content: space-between; align-items: center;">
+          <span>EDIT ENTRY</span>
+          {{#unless activeTerm.isNew}}
+            <button type="button" class="lex-quick-copy" data-key="{{activeTerm.key}}" title="Copy @g[{{activeTerm.key}}]" style="font-size: 0.9em;">
+              <i class="fa-solid fa-copy"></i> Copy @g[{{activeTerm.key}}]
+            </button>
+          {{/unless}}
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="lex-form-group" style="margin-bottom: 8px;">
+            <label>Key (used in @g[key])</label>
+            <input type="text" name="key" value="{{activeTerm.key}}" required placeholder="e.g. evander" {{#unless activeTerm.isNew}}readonly style="opacity: 0.6; cursor: not-allowed;"{{/unless}} />
+          </div>
+
+          <div class="lex-form-group" style="margin-bottom: 8px;">
+            <label>Display Name</label>
+            <input type="text" name="name" value="{{activeTerm.name}}" required placeholder="e.g. Evander" />
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: end; margin-bottom: 12px;">
+          <div class="lex-form-group" style="margin: 0;">
+            <label style="display: flex; justify-content: space-between; align-items: center;">
+              <span>Category</span>
+              <a id="lex-inline-new-cat" style="color: var(--lex-accent); cursor: pointer; font-size: 0.9em;">+ New Category</a>
+            </label>
+            <select name="category">
+              {{#each categories}}
+                <option value="{{this.id}}" {{#if (eq ../activeTerm.category this.id)}}selected{{/if}}>
+                  {{this.label}} ({{this.terminalCode}})
+                </option>
+              {{/each}}
+            </select>
+          </div>
+
+          <div>
+            <input type="hidden" name="customIcon" value="{{activeTerm.customIcon}}" />
+            <button type="button" class="lex-io-btn lex-icon-picker-toggle" style="height: 31px; display: flex; align-items: center; gap: 6px; padding: 0 10px;">
+              <i id="lex-active-icon-preview" class="{{activeTerm.previewIcon}}"></i>
+              <span>Icon</span>
+              <i class="fa-solid fa-caret-down"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="lex-icon-picker-tray" style="display: {{#if showIconPicker}}block{{else}}none{{/if}};">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px;">
+            <input type="text" class="lex-icon-search" placeholder="Search icons (e.g. skull, ship, crown, eye)..." style="flex: 1; padding: 4px 8px; font-size: 0.78em; background: #0d1117; border: 1px solid #30363d; color: #c9d1d9;" />
+            <button type="button" class="lex-io-btn lex-icon-choice" data-icon="" title="Use Category Default">
+              Reset
+            </button>
+          </div>
+          <div class="lex-icon-grid">
+            {{#each iconLibrary}}
+              <button type="button" 
+                      class="lex-icon-choice {{#if (eq ../activeTerm.customIcon this.icon)}}active{{/if}}" 
+                      data-icon="{{this.icon}}" 
+                      data-label="{{this.label}}" 
+                      title="{{this.label}}">
+                <i class="{{this.icon}}"></i>
+                <span>{{this.label}}</span>
+              </button>
+            {{/each}}
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="lex-form-group">
+            <label>Aliases (Comma-separated)</label>
+            <input type="text" name="aliases" value="{{activeTerm.aliasesString}}" placeholder="The Cradle, Old World" />
+          </div>
+
+          <div class="lex-form-group">
+            <label>Tags (Comma-separated)</label>
+            <input type="text" name="tags" value="{{activeTerm.tagsString}}" placeholder="World, Lore" />
+          </div>
+        </div>
+
+        <div class="lex-form-group">
+          <label>Hover Tooltip Summary (Supports @g[Links])</label>
+          <textarea name="blurb" rows="2" placeholder="Short summary shown when hovering over the link...">{{activeTerm.blurb}}</textarea>
+        </div>
+
+        <!-- Link Existing Journal Page (Drag-and-Drop or Select) -->
+        <div class="lex-form-group" style="background: var(--lex-panel-bg); border: 1px solid var(--lex-border); padding: 8px 10px; border-radius: 4px;">
+          <label style="display: flex; justify-content: space-between; align-items: center;">
+            <span><i class="fa-solid fa-book-bookmark" style="color: var(--lex-accent);"></i> Link Existing Journal Page for Full Description (Optional)</span>
+            {{#if activeTerm.linkedJournalName}}
+              <span style="color: #2ecc71; font-weight: 700;">Linked: {{activeTerm.linkedJournalName}}</span>
+            {{/if}}
+          </label>
+          <div style="display: flex; gap: 6px; margin-top: 4px;">
+            <select id="lex-journal-page-select" style="flex: 1;">
+              <option value="">-- Pick Existing Journal Page (or Drag & Drop below) --</option>
+              {{#each journalPageChoices}}
+                <option value="{{this.uuid}}" {{#if (eq ../activeTerm.linkedJournalUuid this.uuid)}}selected{{/if}}>
+                  {{this.label}}
+                </option>
+              {{/each}}
+            </select>
+            <input type="text" name="linkedJournalUuid" id="lex-linked-journal-uuid" value="{{activeTerm.linkedJournalUuid}}" placeholder="Or drop Journal / Page here (UUID)..." style="flex: 1;" />
+            <button type="button" id="lex-clear-journal-link" class="lex-io-btn" title="Clear Linked Journal Page">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="lex-form-group">
+          <label>Or Write Full Description Here (Ignored if an external Journal Page is linked above)</label>
+          <textarea name="description" rows="5" placeholder="Write lore paragraphs here, or leave blank if using a linked Journal Page above...">{{activeTerm.description}}</textarea>
+        </div>
+
+        <div class="lex-form-group-checkbox">
+          <label>
+            <input type="checkbox" name="encrypted" {{#if activeTerm.encrypted}}checked{{/if}} />
+            <span>Locked / Hidden (Scrambles tooltip & hides entry from players until unlocked)</span>
+          </label>
+        </div>
+
+        <div class="lex-form-actions" style="display: flex; gap: 8px; align-items: center;">
+          <button type="submit" class="lex-save-btn" style="flex: 2;">
+            <i class="fa-solid fa-floppy-disk"></i> Save Entry
+          </button>
+          <button type="button" id="lex-autolink-btn" class="lex-io-btn" style="flex: 1; padding: 6px 10px;" title="Automatically wrap mentions of other Lexicon terms in @g[key]">
+            <i class="fa-solid fa-wand-magic-sparkles"></i> Auto-Link @g
+          </button>
+          {{#unless activeTerm.isNew}}
+            <button type="button" id="lex-delete-term-btn" class="lex-delete-btn" data-key="{{activeTerm.key}}" title="Delete Entry">
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
+          {{/unless}}
+        </div>
+      </form>
+    {{else}}
+      <div class="lex-no-selection">
+        <i class="fa-solid fa-book-bookmark"></i>
+        <p>Select an entry to edit, or click '+ New Entry'.</p>
+      </div>
+    {{/if}}
+  </main>
+</div>

@@ -1,0 +1,746 @@
+<div class="codex-dashboard-view">
+  <!-- TOP BOARD RIBBON -->
+  <header class="codex-scene-nav">
+    <button type="button" class="codex-drawer-toggle-btn {{#if drawerOpen}}active{{/if}}" data-action="toggleDrawer" title="Show / Hide Sidebar">
+      <i class="fa-solid fa-bars-staggered"></i>
+    </button>
+
+    <div class="codex-scene-track">
+      {{#each boards as |board|}}
+        <button type="button" 
+                class="codex-scene-pill {{#if (eq ../activeBoard board.id)}}active{{/if}}" 
+                data-action="switchBoard" 
+                data-board-id="{{board.id}}"
+                title="Click: Switch Board // Drag onto Board: Copy Cards Here // Right-click: Board Options">
+          <i class="{{board.icon}}"></i>
+          <span class="codex-scene-name">{{board.name}}</span>
+          {{#if board.shared}}
+            <i class="fa-solid fa-users" style="font-size: 0.72em; color: #2ecc71;" title="Shared with Whole Party"></i>
+          {{else if board.isPersonal}}
+            <i class="fa-solid fa-user-secret" style="font-size: 0.75em; color: #e3b341;" title="Private Case Board ({{board.ownerName}} & GM)"></i>
+          {{/if}}
+          <span class="codex-scene-count">{{board.count}}</span>
+        </button>
+      {{/each}}
+
+      <button type="button" 
+              class="codex-scene-pill {{#if (eq activeBoard 'all')}}active{{/if}}" 
+              data-action="switchBoard" 
+              data-board-id="all"
+              title="View All Cards Across Every Board">
+        <i class="fa-solid fa-layer-group"></i>
+        <span class="codex-scene-name">All Cards</span>
+        <span class="codex-scene-count">{{totalCount}}</span>
+      </button>
+
+      <button type="button" class="codex-scene-add-btn" data-action="createBoard" title="Create a New Board">
+        <i class="fa-solid fa-plus"></i> New Board
+      </button>
+    </div>
+
+    <div class="codex-header-actions">
+      {{#if canShareActiveBoard}}
+        <button type="button" 
+                class="lex-io-btn codex-board-share-btn {{#if activeBoardIsPartyShared}}is-shared{{/if}}" 
+                data-action="toggleActiveBoardShare" 
+                title="{{#if activeBoardIsPartyShared}}Currently visible to the whole party. Click to make private.{{else}}Currently private{{#if activeBoardOwnerName}} ({{activeBoardOwnerName}} & GM){{/if}}. Click to share with the whole party!{{/if}}">
+          <i class="fa-solid {{#if activeBoardIsPartyShared}}fa-users{{else}}fa-user-lock{{/if}}"></i>
+          {{#if activeBoardIsPartyShared}}Shared with Party{{else}}Share with Party{{/if}}
+        </button>
+      {{/if}}
+
+      {{#if isGM}}
+        {{#if (or activeBoardIsPersonal activeBoardIsPartyShared)}}
+          <button type="button" class="lex-io-btn codex-add-hidden-btn" data-action="createCard" data-card-type="note" data-hidden="true" title="Pre-write a Hidden Clue on this board (Invisible to players until you click Reveal)">
+            <i class="fa-solid fa-eye-slash"></i> + Hidden Clue
+          </button>
+        {{/if}}
+        <button type="button" class="lex-io-btn" data-action="pinCalendarCard" style="border-color: var(--lex-accent); color: var(--lex-accent);" title="Pin Campaign Calendar & Time Tracker">
+          <i class="fa-solid fa-calendar-days"></i> + Calendar
+        </button>
+        <button type="button" class="lex-io-btn" data-action="pinCheckCard" style="border-color: var(--lex-accent); color: var(--lex-accent);" title="Pin Quick Check Roller">
+          <i class="fa-solid fa-dice-d20"></i> + Check
+        </button>
+        <button type="button" class="lex-io-btn" data-action="pinPartyCard" style="border-color: var(--lex-accent); color: var(--lex-accent);" title="Pin Party Tracker">
+          <i class="fa-solid fa-users"></i> + Party
+        </button>
+      {{/if}}
+      <button type="button" class="lex-create-btn" data-action="createCard" data-card-type="note" title="Add a Note / Post-It Card">
+        <i class="fa-solid fa-note-sticky"></i> + Note
+      </button>
+      <button type="button" class="lex-save-btn" data-action="createCard" data-card-type="handout" style="background: #d97706;" title="Add an Image / Handout Card">
+        <i class="fa-solid fa-image"></i> + Image
+      </button>
+      <button type="button" class="lex-save-btn" data-action="createCard" data-card-type="faction" title="Add an NPC, Faction, or Location Card">
+        <i class="fa-solid fa-address-book"></i> + Lore
+      </button>
+    </div>
+  </header>
+
+  <!-- SECOND ROW: Search, Filters, Rule Tables, Size, Zoom & Theme -->
+  <div class="codex-utility-bar">
+    <div class="lex-search-bar" style="flex: 1; border: 1px solid var(--lex-border, #30363d); border-radius: 3px;">
+      <i class="fa-solid fa-magnifying-glass"></i>
+      <input type="text" class="lex-search-input codex-search-input" value="{{searchQuery}}" placeholder="Search cards, Shift+Drag to lasso multiple, or click a thread line to label/color it..." autocomplete="off" />
+    </div>
+
+    <select class="codex-type-filter">
+      <option value="all" {{#if (eq typeFilter "all")}}selected{{/if}}>All Types</option>
+      <option value="note" {{#if (eq typeFilter "note")}}selected{{/if}}>Notes</option>
+      <option value="check" {{#if (eq typeFilter "check")}}selected{{/if}}>Quick Check</option>
+      <option value="party" {{#if (eq typeFilter "party")}}selected{{/if}}>Party Tracker</option>
+      <option value="calendar" {{#if (eq typeFilter "calendar")}}selected{{/if}}>Calendar</option>
+      <option value="handout" {{#if (eq typeFilter "handout")}}selected{{/if}}>Images & Handouts</option>
+      <option value="rule" {{#if (eq typeFilter "rule")}}selected{{/if}}>Rules & Tables</option>
+      <option value="npc" {{#if (eq typeFilter "npc")}}selected{{/if}}>NPCs</option>
+      <option value="faction" {{#if (eq typeFilter "faction")}}selected{{/if}}>Factions</option>
+      <option value="location" {{#if (eq typeFilter "location")}}selected{{/if}}>Locations</option>
+      <option value="pillar" {{#if (eq typeFilter "pillar")}}selected{{/if}}>Lore Pillars</option>
+    </select>
+
+    <select class="codex-rule-preset-select">
+      <option value="">+ Pin Rule Table...</option>
+      {{#each rulePresets}}
+        <option value="{{this.id}}">{{this.name}}</option>
+      {{/each}}
+    </select>
+
+    <div style="display: flex; gap: 3px;" title="Board Size: {{sectorLabel}}">
+      <button type="button" class="lex-io-btn" data-action="expandBoardRight" title="Expand Board to the Right">
+        <i class="fa-solid fa-arrows-left-right"></i> +Width
+      </button>
+      <button type="button" class="lex-io-btn" data-action="expandBoardDown" title="Expand Board Downward">
+        <i class="fa-solid fa-arrows-up-down"></i> +Height
+      </button>
+    </div>
+
+    <button type="button" class="lex-io-btn codex-zoom-pill" data-action="resetZoom" title="Ctrl+Scroll: Zoom // Middle-Click: Pan // Click: Reset to 100%">
+      {{zoomPercent}}%
+    </button>
+
+    <button type="button" class="lex-io-btn" data-action="tidyBoard" title="Arrange Cards Neatly (Keeps Current Card Sizes)">
+      <i class="fa-solid fa-border-all"></i> Tidy
+    </button>
+
+    <button type="button" class="lex-io-btn" data-action="cycleTheme" title="Switch Visual Theme ({{currentThemeLabel}})">
+      <i class="fa-solid fa-palette"></i> {{currentThemeLabel}}
+    </button>
+
+    {{#if isGM}}
+      <div style="display: flex; gap: 4px;">
+        <button type="button" class="lex-io-btn" data-action="exportCodex" title="Export JSON Backup">
+          <i class="fa-solid fa-file-export"></i>
+        </button>
+        <button type="button" class="lex-io-btn" data-action="importCodex" title="Import JSON Backup">
+          <i class="fa-solid fa-file-import"></i>
+        </button>
+      </div>
+    {{/if}}
+  </div>
+
+  <!-- THIRD ROW: BOARD TAG SPOTLIGHT & CROSS-REFERENCE FILTER STRIP -->
+  {{#if boardTags.length}}
+    <div class="codex-tag-strip">
+      <button type="button" class="codex-tag-mode-btn" data-action="toggleTagFilterMode" title="Switch between Spotlight (dims unrelated cards) and Hide Others">
+        {{#if (eq tagFilterMode "spotlight")}}
+          <i class="fa-solid fa-lightbulb"></i> Spotlight
+        {{else}}
+          <i class="fa-solid fa-filter"></i> Hide Others
+        {{/if}}
+      </button>
+
+      <div class="codex-tag-strip-track">
+        {{#each boardTags}}
+          <button type="button" 
+                  class="codex-strip-tag-btn {{#if this.active}}active{{/if}}" 
+                  data-action="toggleSpotlightTag" 
+                  data-tag-lower="{{this.lower}}"
+                  title="Click to spotlight #{{this.tag}} (Select multiple tags to cross-reference)">
+            <span>#{{this.tag}}</span>
+            <span class="codex-strip-tag-count">{{this.count}}</span>
+          </button>
+        {{/each}}
+      </div>
+
+      <button type="button" class="codex-tag-clear-btn" data-action="clearSpotlightTags" style="{{#unless hasActiveTags}}display: none;{{/unless}}" title="Clear Active Tag Filters">
+        <i class="fa-solid fa-xmark"></i> Clear
+      </button>
+    </div>
+  {{/if}}
+
+  <!-- WORKSPACE BODY: COLLAPSIBLE LEFT SIDEBAR + PINBOARD CANVAS -->
+  <div class="codex-workspace-body">
+    <aside class="codex-left-drawer {{#unless drawerOpen}}is-collapsed{{/unless}}">
+      <div class="codex-drawer-top-bar">
+        <span>BOARDS & CARDS</span>
+        <button type="button" class="codex-drawer-mini-btn" data-action="toggleDrawer" title="Hide Sidebar">
+          <i class="fa-solid fa-angles-left"></i>
+        </button>
+      </div>
+
+      <div class="codex-drawer-scroll">
+        <details class="codex-drawer-section" open>
+          <summary class="codex-drawer-heading">
+            <span>BOARDS ({{boards.length}})</span>
+            <button type="button" class="codex-drawer-mini-btn" data-action="createBoard" title="New Board">
+              <i class="fa-solid fa-plus"></i>
+            </button>
+          </summary>
+          <div class="codex-drawer-list">
+            {{#each boards as |board|}}
+              <button type="button" 
+                      class="codex-drawer-item {{#if (eq ../activeBoard board.id)}}active{{/if}}" 
+                      data-action="switchBoard" 
+                      data-board-id="{{board.id}}"
+                      title="Click to Switch // Drag onto Board to Copy Cards">
+                <i class="{{board.icon}}"></i>
+                <span class="codex-drawer-label">{{board.name}}</span>
+                {{#if board.shared}}
+                  <i class="fa-solid fa-users" style="font-size: 0.7em; color: #2ecc71;" title="Shared with Party"></i>
+                {{else if board.isPersonal}}
+                  <i class="fa-solid fa-user-secret" style="font-size: 0.72em; color: #e3b341;" title="Private: {{board.ownerName}} & GM"></i>
+                {{/if}}
+                <span class="codex-scene-count">{{board.count}}</span>
+              </button>
+            {{/each}}
+          </div>
+        </details>
+
+        <details class="codex-drawer-section" open>
+          <summary class="codex-drawer-heading">
+            <span>CARDS ON BOARD ({{cards.length}})</span>
+          </summary>
+          <div class="codex-drawer-list">
+            {{#each cards as |card|}}
+              <button type="button" 
+                      class="codex-drawer-item" 
+                      data-action="focusCard" 
+                      data-entity-key="{{card.key}}"
+                      title="Click to Center on Card">
+                <i class="{{card.displayIcon}}" style="color: {{card.accentColor}};"></i>
+                <span class="codex-drawer-label">{{card.name}}</span>
+                {{#if card.isHidden}}
+                  <i class="fa-solid fa-eye-slash" style="font-size: 0.7em; color: #ff7b00;" title="Hidden GM Clue"></i>
+                {{/if}}
+              </button>
+            {{else}}
+              <div class="codex-drawer-empty">No cards on this board.</div>
+            {{/each}}
+          </div>
+        </details>
+
+        <details class="codex-drawer-section" open>
+          <summary class="codex-drawer-heading">
+            <span>BOARD SIZE</span>
+          </summary>
+          <div class="codex-drawer-list">
+            <div style="font-size: 0.72em; color: var(--lex-text-muted); padding: 2px 8px;">{{sectorLabel}}</div>
+            <button type="button" class="codex-drawer-item" data-action="expandBoardRight">
+              <i class="fa-solid fa-arrows-left-right" style="color: var(--lex-accent);"></i>
+              <span class="codex-drawer-label">Expand Right (+1400px)</span>
+            </button>
+            <button type="button" class="codex-drawer-item" data-action="expandBoardDown">
+              <i class="fa-solid fa-arrows-up-down" style="color: var(--lex-accent);"></i>
+              <span class="codex-drawer-label">Expand Down (+1000px)</span>
+            </button>
+            <button type="button" class="codex-drawer-item" data-action="resetBoardSize">
+              <i class="fa-solid fa-compress" style="color: var(--lex-text-muted);"></i>
+              <span class="codex-drawer-label">Reset Board Size</span>
+            </button>
+          </div>
+        </details>
+
+        <details class="codex-drawer-section" open>
+          <summary class="codex-drawer-heading">
+            <span>TOOLS & RULE TABLES</span>
+          </summary>
+          <div class="codex-drawer-list">
+            {{#if isGM}}
+              <button type="button" class="codex-drawer-item" data-action="pinCalendarCard">
+                <i class="fa-solid fa-calendar-days" style="color: #e3b341;"></i>
+                <span class="codex-drawer-label">Campaign Calendar</span>
+              </button>
+              <button type="button" class="codex-drawer-item" data-action="pinCheckCard">
+                <i class="fa-solid fa-dice-d20" style="color: #00d2ff;"></i>
+                <span class="codex-drawer-label">Quick Check</span>
+              </button>
+              <button type="button" class="codex-drawer-item" data-action="pinPartyCard">
+                <i class="fa-solid fa-users" style="color: #00d2ff;"></i>
+                <span class="codex-drawer-label">Party Tracker</span>
+              </button>
+            {{/if}}
+            {{#each rulePresets as |preset|}}
+              <button type="button" 
+                      class="codex-drawer-item" 
+                      data-action="quickPinRule" 
+                      data-preset-id="{{preset.id}}"
+                      title="Pin {{preset.name}} to Board">
+                <i class="{{preset.icon}}" style="color: #2ecc71;"></i>
+                <span class="codex-drawer-label">{{preset.name}}</span>
+              </button>
+            {{/each}}
+          </div>
+        </details>
+      </div>
+    </aside>
+
+    <!-- Re-Open Tab when Sidebar is Hidden -->
+    <button type="button" class="codex-drawer-reopen-tab" data-action="toggleDrawer" title="Show Sidebar">
+      <i class="fa-solid fa-angles-right"></i>
+    </button>
+
+    <!-- PINBOARD CANVAS -->
+    <section class="codex-pinboard-canvas {{#if linkingFromKey}}is-linking-thread{{/if}}">
+      <div class="codex-pinboard-stage {{#if activeBoardIsCorkboard}}is-corkboard{{/if}}" style="width: {{stageWidth}}px; height: {{stageHeight}}px; min-width: {{stageWidth}}px; min-height: {{stageHeight}}px;">
+        <!-- SVG Connection Thread Layer -->
+        <svg class="codex-thread-layer" width="{{stageWidth}}" height="{{stageHeight}}" style="width: {{stageWidth}}px; height: {{stageHeight}}px;"></svg>
+
+        <!-- Right & Bottom Edge Expansion Bars -->
+        <button type="button" class="codex-expand-edge is-right" data-action="expandBoardRight" title="Expand Board to the Right">
+          <i class="fa-solid fa-plus"></i>
+          <span>EXPAND RIGHT</span>
+        </button>
+
+        <button type="button" class="codex-expand-edge is-bottom" data-action="expandBoardDown" title="Expand Board Downward">
+          <i class="fa-solid fa-plus"></i>
+          <span>EXPAND DOWN</span>
+        </button>
+
+        {{#each cards as |card|}}
+          <article class="codex-pin-card {{#if card.collapsed}}is-collapsed{{/if}} {{#if card.isSelected}}is-lasso-selected{{/if}} {{#if card.isHidden}}is-hidden-clue{{/if}} {{#if card.hasBanner}}has-banner-pop{{/if}} {{#if card.tintBody}}has-body-tint{{/if}}" 
+                   data-entity-key="{{card.key}}" 
+                   data-base-width="{{card.baseWidth}}"
+                   data-links="{{card.threadTargets}}"
+                   data-tags="{{card.tagsCsv}}"
+                   data-search="{{card.searchBlob}}"
+                   style="left: {{card.x}}px; top: {{card.y}}px; width: {{card.width}}px; {{#if (and card.height (not card.collapsed))}}height: {{card.height}}px;{{/if}} --card-scale: {{card.fontScale}}; --card-accent: {{card.accentColor}}; {{#if card.bannerColor}}--card-banner: {{card.bannerColor}};{{/if}} z-index: {{card.z}}; border-top: 3px solid {{card.accentColor}};">
+            
+            <!-- Card Header Bar -->
+            <div class="codex-pin-header {{#if card.hasBanner}}has-banner{{/if}}" title="Drag to move // Double-click to minimize // Right-click for threads, colors & options">
+              <div class="codex-pin-title-group">
+                <i class="{{card.displayIcon}} codex-header-icon" style="color: {{#if card.hasBanner}}#ffffff{{else}}{{card.accentColor}}{{/if}};"></i>
+                <h3 class="pillar-name">{{card.name}}</h3>
+                {{#if card.isHidden}}
+                  <span class="codex-hidden-pill" title="Hidden from players. Click the Eye button to reveal live onto their board!">
+                    <i class="fa-solid fa-eye-slash"></i> HIDDEN
+                  </span>
+                {{else if card.encounterBadge}}
+                  <span class="codex-threat-pill" style="border-color: {{card.encounterBadge.color}}; color: {{card.encounterBadge.color}};" title="Encounter Threat vs Party Lvl {{card.encounterBadge.partyLevel}} ({{card.encounterBadge.count}} Enemies)">
+                    {{card.encounterBadge.label}} // {{card.encounterBadge.xp}} XP
+                  </span>
+                  <button type="button" class="codex-ctrl-btn codex-launch-combat-btn" data-action="launchEncounter" title="Add Enemies to Combat Tracker">
+                    <i class="fa-solid fa-swords"></i> Roll Combat
+                  </button>
+                {{else}}
+                  <span class="codex-type-pill">{{card.typeLabel}}</span>
+                {{/if}}
+              </div>
+
+              <div class="codex-pin-controls">
+                {{#if ../isGM}}
+                  <button type="button" 
+                          class="codex-ctrl-btn {{#if card.isHidden}}codex-reveal-btn{{/if}}" 
+                          data-action="toggleCardHidden" 
+                          title="{{#if card.isHidden}}Reveal Clue to Board Owner / Party Now!{{else}}Hide Card (GM Only){{/if}}">
+                    <i class="fa-solid {{#if card.isHidden}}fa-eye{{else}}fa-eye-slash{{/if}}"></i>
+                    {{#if card.isHidden}} Reveal{{/if}}
+                  </button>
+                {{/if}}
+                {{#if card.isMacroCard}}
+                  <button type="button" class="codex-ctrl-btn codex-macro-run-btn" data-action="execCardMacro" data-uuid="{{card.dragUuid}}" title="Run Macro">
+                    <i class="fa-solid fa-bolt"></i> Run
+                  </button>
+                {{/if}}
+                {{#if card.isTableCard}}
+                  <button type="button" class="codex-ctrl-btn codex-macro-run-btn" data-action="rollCardTable" data-uuid="{{card.dragUuid}}" title="Roll Table">
+                    <i class="fa-solid fa-dice-d20"></i> Roll
+                  </button>
+                {{/if}}
+                {{#if card.isAudioCard}}
+                  <button type="button" class="codex-ctrl-btn codex-audio-run-btn {{#if card.isAudioPlaying}}is-playing{{/if}}" data-action="toggleCardAudio" data-uuid="{{card.dragUuid}}" title="Play / Stop Audio">
+                    <i class="fa-solid {{#if card.isAudioPlaying}}fa-volume-high{{else}}fa-play{{/if}}"></i>
+                  </button>
+                {{/if}}
+                {{#if card.dragUuid}}
+                  {{#unless (or card.isMacroCard card.isAudioCard card.isTableCard)}}
+                    <span class="codex-canvas-drag-handle" 
+                          draggable="true" 
+                          data-uuid="{{card.dragUuid}}" 
+                          data-doc-type="{{card.dragDocType}}"
+                          title="Drag onto Map to spawn Token, or onto a Player Row to apply Effect">
+                      <i class="fa-solid fa-chess-pawn"></i>
+                    </span>
+                  {{/unless}}
+                {{/if}}
+                <button type="button" class="codex-ctrl-btn" data-action="broadcastCard" title="Post Card to Chat">
+                  <i class="fa-solid fa-comment-dots"></i>
+                </button>
+                <button type="button" class="codex-ctrl-btn" data-action="editEntity" title="Edit Card">
+                  <i class="fa-solid fa-pen"></i>
+                </button>
+                <button type="button" class="codex-ctrl-btn" data-action="toggleCollapse" title="{{#if card.collapsed}}Expand{{else}}Minimize{{/if}}">
+                  <i class="fa-solid {{#if card.collapsed}}fa-plus{{else}}fa-minus{{/if}}"></i>
+                </button>
+                <button type="button" class="codex-ctrl-btn codex-close-card-btn" data-action="removeCard" title="Remove Card (Hold Shift to skip confirm)">
+                  <i class="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Card Body -->
+            {{#unless card.collapsed}}
+              <div class="codex-pin-body">
+                
+                <!-- Campaign Calendar & Time Tracker Card -->
+                {{#if card.isCalendarCard}}
+                  <div class="codex-calendar-widget">
+                    <div class="codex-cal-hero">
+                      <div class="codex-cal-day-box">
+                        <button type="button" class="codex-cal-step-btn" data-action="stepCalendarDay" data-delta="-1" title="Previous Day (-1)">
+                          <i class="fa-solid fa-minus"></i>
+                        </button>
+                        <div class="codex-cal-day-readout">
+                          <span class="codex-cal-day-lbl">CAMPAIGN</span>
+                          <strong class="codex-cal-day-num">DAY {{card.calendarState.day}}</strong>
+                        </div>
+                        <button type="button" class="codex-cal-step-btn" data-action="stepCalendarDay" data-delta="1" title="Next Day (+1)">
+                          <i class="fa-solid fa-plus"></i>
+                        </button>
+                      </div>
+
+                      <button type="button" class="codex-cal-phase-btn" data-action="cycleTimeOfDay" title="Click to Cycle Time of Day">
+                        <i class="fa-solid fa-clock"></i>
+                        <span>{{card.calendarState.timeOfDay}}</span>
+                      </button>
+                    </div>
+
+                    <div class="codex-cal-meta-row">
+                      <div class="codex-cal-input-group" style="flex: 1.3;">
+                        <i class="fa-solid fa-scroll"></i>
+                        <input type="text" class="codex-cal-date-input" value="{{card.calendarState.dateLabel}}" placeholder="Date / Month / Stardate..." title="Custom Date or Season Label" />
+                      </div>
+                      <div class="codex-cal-input-group" style="flex: 1;">
+                        <i class="fa-solid fa-cloud-sun"></i>
+                        <input type="text" class="codex-cal-weather-input" value="{{card.calendarState.weather}}" placeholder="Weather / Conditions..." title="Current Weather or Local Condition" />
+                      </div>
+                    </div>
+
+                    <div class="codex-cal-clock-bar">
+                      <button type="button" class="lex-io-btn" data-action="stepWorldClock" data-seconds="600" title="Advance 10 Minutes (Treat Wounds / Refocus)">+10m</button>
+                      <button type="button" class="lex-io-btn" data-action="stepWorldClock" data-seconds="3600" title="Advance 1 Hour (Exploration)">+1h</button>
+                      <button type="button" class="lex-io-btn" data-action="stepWorldClock" data-seconds="14400" title="Advance 4 Hours & Shift Watch">+4h Watch</button>
+                      <button type="button" class="lex-io-btn" data-action="stepCalendarDay" data-delta="1" title="Advance 1 Full Day (Rest)">+1 Day</button>
+                      <button type="button" class="lex-io-btn" data-action="stepCalendarDay" data-delta="7" title="Advance 1 Week (Downtime)">+1 Wk</button>
+                    </div>
+
+                    <div class="codex-cal-events">
+                      <div class="codex-cal-events-header">UPCOMING EVENTS & DEADLINES</div>
+                      {{#each card.calendarState.events as |ev|}}
+                        <div class="codex-cal-event-row">
+                          <span class="codex-cal-ev-day-tag">Day {{ev.targetDay}}</span>
+                          <span class="codex-cal-ev-title">{{ev.title}}</span>
+                          <span class="codex-cal-ev-countdown" style="color: {{ev.statusColor}}; border-color: {{ev.statusColor}};">{{ev.statusLabel}}</span>
+                          <button type="button" class="codex-cal-ev-del" data-action="removeCalendarEvent" data-ev-idx="{{ev.idx}}" title="Remove Event">
+                            <i class="fa-solid fa-xmark"></i>
+                          </button>
+                        </div>
+                      {{else}}
+                        <div class="codex-drawer-empty" style="padding: 2px 0;">No deadlines set.</div>
+                      {{/each}}
+
+                      <div class="codex-cal-add-row">
+                        <input type="number" class="codex-cal-ev-day" placeholder="Day #" min="1" value="{{card.calendarState.day}}" title="Target Campaign Day" style="width: 64px;" />
+                        <input type="text" class="codex-cal-ev-name" placeholder="Add event or deadline (e.g. Fleet Arrives)..." style="flex: 1;" />
+                        <button type="button" class="lex-save-btn" data-action="addCalendarEvent" style="padding: 3px 8px; font-size: 0.75em;">
+                          <i class="fa-solid fa-plus"></i> Add
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                {{/if}}
+
+                <!-- Quick Check Tool -->
+                {{#if card.isCheckCard}}
+                  <div class="codex-check-widget">
+                    <div class="codex-check-widget-row">
+                      <select class="codex-qc-type" title="Skill or Save" style="flex: 1.2;">
+                        <optgroup label="Core & Saves">
+                          <option value="perception">Perception</option>
+                          <option value="fortitude">Fortitude Save</option>
+                          <option value="reflex">Reflex Save</option>
+                          <option value="will">Will Save</option>
+                          <option value="flat">Flat Check</option>
+                        </optgroup>
+                        <optgroup label="Skills">
+                          <option value="acrobatics">Acrobatics</option>
+                          <option value="arcana" selected>Arcana</option>
+                          <option value="athletics">Athletics</option>
+                          <option value="computers">Computers</option>
+                          <option value="crafting">Crafting</option>
+                          <option value="deception">Deception</option>
+                          <option value="diplomacy">Diplomacy</option>
+                          <option value="engineering">Engineering</option>
+                          <option value="intimidation">Intimidation</option>
+                          <option value="medicine">Medicine</option>
+                          <option value="nature">Nature</option>
+                          <option value="occultism">Occultism</option>
+                          <option value="performance">Performance</option>
+                          <option value="piloting">Piloting</option>
+                          <option value="religion">Religion</option>
+                          <option value="society">Society</option>
+                          <option value="stealth">Stealth</option>
+                          <option value="survival">Survival</option>
+                          <option value="thievery">Thievery</option>
+                        </optgroup>
+                      </select>
+
+                      <select class="codex-qc-level" title="Set DC by Level or Proficiency" style="flex: 1;">
+                        <option value="">DC by Level / Rank...</option>
+                        <optgroup label="Simple DCs">
+                          <option value="10">Untrained (DC 10)</option>
+                          <option value="15">Trained (DC 15)</option>
+                          <option value="20">Expert (DC 20)</option>
+                          <option value="30">Master (DC 30)</option>
+                          <option value="40">Legendary (DC 40)</option>
+                        </optgroup>
+                        <optgroup label="DC by Level">
+                          <option value="14">Lvl 0 (DC 14)</option>
+                          <option value="15">Lvl 1 (DC 15)</option>
+                          <option value="16">Lvl 2 (DC 16)</option>
+                          <option value="18">Lvl 3 (DC 18)</option>
+                          <option value="19">Lvl 4 (DC 19)</option>
+                          <option value="20">Lvl 5 (DC 20)</option>
+                          <option value="22">Lvl 6 (DC 22)</option>
+                          <option value="23">Lvl 7 (DC 23)</option>
+                          <option value="24">Lvl 8 (DC 24)</option>
+                          <option value="26">Lvl 9 (DC 26)</option>
+                          <option value="27">Lvl 10 (DC 27)</option>
+                          <option value="28">Lvl 11 (DC 28)</option>
+                          <option value="30">Lvl 12 (DC 30)</option>
+                          <option value="31">Lvl 13 (DC 31)</option>
+                          <option value="32">Lvl 14 (DC 32)</option>
+                          <option value="34">Lvl 15 (DC 34)</option>
+                          <option value="35">Lvl 16 (DC 35)</option>
+                          <option value="36">Lvl 17 (DC 36)</option>
+                          <option value="38">Lvl 18 (DC 38)</option>
+                          <option value="39">Lvl 19 (DC 39)</option>
+                          <option value="40">Lvl 20 (DC 40)</option>
+                          <option value="42">Lvl 21 (DC 42)</option>
+                          <option value="44">Lvl 22 (DC 44)</option>
+                          <option value="46">Lvl 23 (DC 46)</option>
+                          <option value="48">Lvl 24 (DC 48)</option>
+                          <option value="50">Lvl 25 (DC 50)</option>
+                        </optgroup>
+                      </select>
+                    </div>
+
+                    <div class="codex-check-widget-row">
+                      <div class="codex-qc-adj-group" title="Adjust DC">
+                        <button type="button" class="codex-qc-adj-btn" data-adj="-5">-5</button>
+                        <button type="button" class="codex-qc-adj-btn" data-adj="-2">-2</button>
+                        <input type="number" class="codex-qc-dc" value="15" min="1" max="99" title="Target DC" />
+                        <button type="button" class="codex-qc-adj-btn" data-adj="2">+2</button>
+                        <button type="button" class="codex-qc-adj-btn" data-adj="5">+5</button>
+                      </div>
+
+                      <input type="text" class="codex-qc-name" placeholder="Label (optional)..." style="flex: 1;" />
+                    </div>
+
+                    <div class="codex-check-widget-row" style="justify-content: space-between;">
+                      <div style="display: flex; gap: 10px;">
+                        <label class="codex-check-flag" title="Secret GM Roll">
+                          <input type="checkbox" class="codex-qc-secret" /> Secret
+                        </label>
+                        <label class="codex-check-flag" title="Basic Save">
+                          <input type="checkbox" class="codex-qc-basic" /> Basic
+                        </label>
+                      </div>
+
+                      <div style="display: flex; gap: 6px;">
+                        <button type="button" class="lex-io-btn" data-action="copyQuickCheck" title="Copy @Check Tag">
+                          <i class="fa-solid fa-copy"></i> Copy
+                        </button>
+                        <button type="button" class="lex-save-btn" data-action="throwQuickCheck" title="Post Check Button to Chat">
+                          <i class="fa-solid fa-paper-plane"></i> Post Check
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                {{/if}}
+
+                <!-- Party Tracker -->
+                {{#if card.isPartyCard}}
+                  <div class="codex-party-radar-bar">
+                    <select class="codex-party-skill-select" title="Skill or Save for Secret Party Roll" style="flex: 1;">
+                      <option value="perception">Perception</option>
+                      <option value="stealth">Stealth</option>
+                      <option value="fortitude">Fortitude Save</option>
+                      <option value="reflex">Reflex Save</option>
+                      <option value="will">Will Save</option>
+                      <option value="survival">Survival</option>
+                      <option value="society">Society</option>
+                      <option value="deception">Deception</option>
+                      <option value="diplomacy">Diplomacy</option>
+                      <option value="arcana">Arcana</option>
+                      <option value="occultism">Occultism</option>
+                      <option value="religion">Religion</option>
+                      <option value="nature">Nature</option>
+                    </select>
+                    <input type="number" class="codex-party-dc-input" placeholder="DC (Opt)" title="Optional Target DC" style="width: 72px;" />
+                    <button type="button" class="lex-save-btn" data-action="rollPartyBlind" style="padding: 4px 10px; font-size: 0.75em;" title="Roll Secret Check for All Party Members">
+                      <i class="fa-solid fa-dice-d20"></i> Secret Roll
+                    </button>
+                  </div>
+
+                  <div class="codex-unit-frame-list">
+                    {{#each card.partyMembers as |pc|}}
+                      <div class="codex-unit-frame" data-action="openActorSheet" data-actor-uuid="{{pc.uuid}}" title="Click: Open Sheet // Drag to Map: Spawn Token // Drop Effect Here: Apply to {{pc.name}}">
+                        
+                        <div class="codex-uf-portrait-wrap">
+                          <div class="codex-uf-avatar-clip">
+                            <img src="{{pc.img}}" alt="{{pc.name}}" class="codex-uf-avatar" />
+                          </div>
+                          <span class="codex-uf-level">{{pc.level}}</span>
+                        </div>
+
+                        <div class="codex-uf-main">
+                          <div class="codex-uf-top-row">
+                            <div class="codex-uf-identity">
+                              <strong class="codex-uf-name">{{pc.name}}</strong>
+                              {{#if pc.className}}<span class="codex-uf-class">{{pc.className}}</span>{{/if}}
+                            </div>
+                            <div class="codex-uf-badges">
+                              <div class="codex-uf-conditions">
+                                {{#each pc.conditions as |cond|}}
+                                  <span class="codex-uf-cond-chip" data-cond-id="{{cond.id}}" data-cond-slug="{{cond.slug}}" title="{{cond.name}} {{cond.value}} (Left-Click: +1 // Right-Click: -1 or Remove)">
+                                    <img src="{{cond.img}}" alt="{{cond.name}}" />
+                                    {{#if cond.value}}<span>{{cond.value}}</span>{{/if}}
+                                  </span>
+                                {{/each}}
+                                <button type="button" class="codex-uf-add-cond-btn" data-action="openConditionMenu" title="Add Condition to {{pc.name}}">
+                                  <i class="fa-solid fa-plus"></i>
+                                </button>
+                              </div>
+                              {{#if (ne pc.heroPoints null)}}
+                                <span class="codex-uf-hero" title="Hero Points">
+                                  <i class="fa-solid fa-star"></i> {{pc.heroPoints}}
+                                </span>
+                              {{/if}}
+                            </div>
+                          </div>
+
+                          <div class="codex-uf-hp-track">
+                            <div class="codex-uf-hp-fill is-{{pc.hpState}}" style="width: {{pc.hpPct}}%;"></div>
+                            <div class="codex-uf-hp-text">
+                              <span>{{pc.hpVal}} / {{pc.hpMax}} HP {{#if pc.hpTemp}}<em style="color: #00d2ff;">(+{{pc.hpTemp}} Temp)</em>{{/if}}</span>
+                              <span>{{pc.hpPct}}%</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="codex-uf-stats-grid">
+                          <div class="codex-uf-stat-box {{#if pc.shieldRaised}}is-shielded{{/if}}" title="Armor Class {{#if pc.shieldRaised}}(Shield Raised){{/if}}">
+                            <span class="codex-uf-stat-lbl"><i class="fa-solid fa-shield-halved"></i> AC</span>
+                            <strong class="codex-uf-stat-val">{{pc.ac}}</strong>
+                          </div>
+                          <div class="codex-uf-stat-box is-accent" title="Perception DC ({{pc.percMod}})">
+                            <span class="codex-uf-stat-lbl"><i class="fa-solid fa-eye"></i> PERC</span>
+                            <strong class="codex-uf-stat-val">{{pc.percDC}}</strong>
+                          </div>
+                          <div class="codex-uf-stat-box" title="Stealth DC">
+                            <span class="codex-uf-stat-lbl"><i class="fa-solid fa-user-ninja"></i> STL</span>
+                            <strong class="codex-uf-stat-val">{{pc.stealthDC}}</strong>
+                          </div>
+                          <div class="codex-uf-stat-box is-saves" title="Fortitude / Reflex / Will DCs">
+                            <span class="codex-uf-stat-lbl">F / R / W</span>
+                            <strong class="codex-uf-stat-val">{{pc.fortDC}}/{{pc.refDC}}/{{pc.willDC}}</strong>
+                          </div>
+                        </div>
+
+                      </div>
+                    {{else}}
+                      <div class="lex-empty" style="padding: 12px; text-align: center;">No Player Characters in Party yet.</div>
+                    {{/each}}
+                  </div>
+                {{/if}}
+
+                <!-- Image Handout Preview -->
+                {{#if card.showImage}}
+                  <div class="codex-handout-frame">
+                    <img src="{{card.imageUrl}}" alt="{{card.name}}" />
+                    <button type="button" class="codex-share-img-btn" data-action="shareImage" data-image="{{card.imageUrl}}" data-title="{{card.name}}">
+                      <i class="fa-solid fa-eye"></i> Show Players
+                    </button>
+                  </div>
+                {{/if}}
+
+                <!-- Metadata Strip -->
+                {{#if (or card.metadata.origin card.metadata.allegiance card.parentName)}}
+                  <div class="codex-meta-strip">
+                    {{#if card.metadata.origin}}<span><i class="fa-solid fa-location-dot"></i> {{card.metadata.origin}}</span>{{/if}}
+                    {{#if card.metadata.allegiance}}<span><i class="fa-solid fa-flag"></i> {{card.metadata.allegiance}}</span>{{/if}}
+                    {{#if card.parentName}}
+                      <span class="codex-tag" data-entity-key="{{card.parentKey}}" data-action="editEntity" title="Open Linked Card">
+                        <i class="fa-solid fa-link"></i> {{card.parentName}}
+                      </span>
+                    {{/if}}
+                  </div>
+                {{/if}}
+
+                <!-- Summary -->
+                {{#if card.enrichedPitch}}
+                  <div class="codex-pin-pitch" style="border-left-color: {{card.accentColor}};">
+                    {{{card.enrichedPitch}}}
+                  </div>
+                {{/if}}
+
+                <!-- Bullet Notes / Hooks -->
+                {{#if card.hooks.length}}
+                  <ul class="codex-hooks-list">
+                    {{#each card.hooks}}
+                      <li>{{this}}</li>
+                    {{/each}}
+                  </ul>
+                {{/if}}
+
+                <!-- Body Content -->
+                {{#if card.hasLore}}
+                  <div class="codex-pin-lore" title="Double-click to edit text in place">
+                    {{{card.enrichedLore}}}
+                  </div>
+                {{/if}}
+
+                <!-- Tags, Quick-Tag Button & Linked Cards -->
+                {{#unless (or card.isPartyCard card.isCheckCard card.isCalendarCard)}}
+                  <div class="pillar-anchors">
+                    <div class="anchor-tags">
+                      {{#each card.metadata.tags as |tag|}}
+                        <span class="codex-tag lex-tag-pill" data-lex-tag="{{tag}}" title="Hover to view & drag #{{tag}} items // Click to filter board">#{{tag}}</span>
+                      {{/each}}
+                      {{#each card.linkedEntities as |child|}}
+                        <span class="codex-tag" data-type="{{child.type}}" data-entity-key="{{child.key}}" data-action="editEntity">
+                          <i class="fa-solid fa-diagram-project"></i> {{child.name}}
+                        </span>
+                      {{/each}}
+                      <button type="button" class="codex-quick-tag-btn" data-action="quickAddTag" title="Add #Tag to Card">
+                        <i class="fa-solid fa-plus"></i> Tag
+                      </button>
+                    </div>
+                  </div>
+                {{/unless}}
+
+              </div>
+
+              <div class="codex-resize-handle" title="Drag to resize card & scale text"></div>
+            {{/unless}}
+          </article>
+        {{else}}
+          <div class="lex-no-selection" style="position: absolute; inset: 0; pointer-events: none;">
+            <i class="fa-solid fa-thumbtack"></i>
+            <p>Board is empty. Double-click or right-click anywhere to add a card, or drag Actors and Items from the sidebar.</p>
+          </div>
+        {{/each}}
+      </div>
+    </section>
+  </div>
+</div>

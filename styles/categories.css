@@ -1,0 +1,53 @@
+/* Inline Journal Links */
+.lex-term {
+  cursor: help;
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px dotted currentColor;
+  transition: color 0.15s ease, border-bottom 0.15s ease, text-shadow 0.15s ease;
+}
+
+/* Category Accent Implementations */
+.lex-cat-religion { color: #d4af37; }
+.lex-cat-religion:hover { border-bottom-style: solid; text-shadow: 0 0 6px rgba(212, 175, 55, 0.4); }
+
+.lex-cat-faction { color: #00d2ff; }
+.lex-cat-faction:hover { border-bottom-style: solid; text-shadow: 0 0 6px rgba(0, 210, 255, 0.4); }
+
+.lex-cat-location { color: #2ecc71; }
+.lex-cat-location:hover { border-bottom-style: solid; text-shadow: 0 0 6px rgba(46, 204, 113, 0.4); }
+
+.lex-cat-tech { color: #ff7b00; }
+.lex-cat-tech:hover { border-bottom-style: solid; text-shadow: 0 0 6px rgba(255, 123, 0, 0.4); }
+
+.lex-cat-person { color: #a370f7; }
+.lex-cat-person:hover { border-bottom-style: solid; text-shadow: 0 0 6px rgba(163, 112, 247, 0.4); }
+
+/* Encrypted & Pending Inline Link States */
+.lex-term.lex-is-encrypted {
+  color: #ff3344;
+  border-bottom: 1px dashed #ff3344;
+}
+
+.lex-term.lex-is-encrypted:hover {
+  border-bottom-style: solid;
+  text-shadow: 0 0 8px rgba(255, 51, 68, 0.55);
+}
+
+.lex-term.lex-pending {
+  color: #8b949e;
+  border-bottom: 1px dashed #d29922;
+  opacity: 0.85;
+}
+
+.lex-term.lex-pending:hover {
+  color: #e3b341;
+  border-bottom-style: solid;
+}
+
+/* Tooltip Header Badges */
+.lex-card[data-category="religion"] { border-left-color: #d4af37; }
+.lex-card[data-category="faction"]  { border-left-color: #00d2ff; }
+.lex-card[data-category="location"] { border-left-color: #2ecc71; }
+.lex-card[data-category="technology"] { border-left-color: #ff7b00; }
+.lex-card[data-category="person"]   { border-left-color: #a370f7; }

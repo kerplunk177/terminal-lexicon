@@ -1,0 +1,256 @@
+<form class="codex-editor-form" autocomplete="off" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; max-height: 100%;">
+  
+  <!-- ROW 1: Title, Type & Icon -->
+  <div style="display: grid; grid-template-columns: 2fr 1.2fr auto; gap: 10px; align-items: end;">
+    <div class="lex-form-group" style="margin: 0;">
+      <label>Title</label>
+      <input type="text" name="name" value="{{entity.name}}" required autofocus>
+    </div>
+
+    <div class="lex-form-group" style="margin: 0;">
+      <label>Card Type</label>
+      <select name="type">
+        {{selectOptions typeChoices selected=entity.type}}
+      </select>
+    </div>
+
+    <div>
+      <input type="hidden" name="customIcon" value="{{entity.customIcon}}" />
+      <button type="button" class="lex-io-btn lex-icon-picker-toggle" style="height: 31px; display: flex; align-items: center; gap: 6px; padding: 0 10px;">
+        <i id="codex-active-icon-preview" class="{{previewIcon}}"></i>
+        <span>Icon</span>
+        <i class="fa-solid fa-caret-down"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- Icon Picker -->
+  <div class="lex-icon-picker-tray" style="display: {{#if showIconPicker}}block{{else}}none{{/if}}; margin: 0;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px;">
+      <input type="text" class="lex-icon-search" placeholder="Search icons (e.g. skull, ship, crown, eye)..." style="flex: 1; padding: 4px 8px; font-size: 0.78em; background: #0d1117; border: 1px solid #30363d; color: #c9d1d9;" />
+      <button type="button" class="lex-io-btn lex-icon-choice" data-icon="" title="Use Default Icon">
+        Reset
+      </button>
+    </div>
+    <div class="lex-icon-grid">
+      {{#each iconLibrary}}
+        <button type="button" 
+                class="lex-icon-choice {{#if (eq ../entity.customIcon this.icon)}}active{{/if}}" 
+                data-icon="{{this.icon}}" 
+                data-label="{{this.label}}">
+          <i class="{{this.icon}}"></i>
+          <span>{{this.label}}</span>
+        </button>
+      {{/each}}
+    </div>
+  </div>
+
+  <!-- ROW 2: Board, Size & Image -->
+  <div style="display: grid; grid-template-columns: 1.2fr 0.8fr 0.7fr 1.5fr; gap: 10px; align-items: end;">
+    <div class="lex-form-group" style="margin: 0;">
+      <label>Board</label>
+      <select name="board">
+        {{selectOptions boardChoices selected=entity.board}}
+      </select>
+    </div>
+
+    <div class="lex-form-group" style="margin: 0;">
+      <label>Width (px)</label>
+      <input type="number" name="width" value="{{entity.width}}" min="240" max="1800" step="10">
+    </div>
+
+    <div class="lex-form-group" style="margin: 0;">
+      <label>Text Scale</label>
+      <input type="number" name="fontScale" value="{{entity.fontScale}}" min="0.7" max="2.5" step="0.05">
+    </div>
+
+    <div class="lex-form-group" style="margin: 0;">
+      <label>Image / Handout (Optional)</label>
+      <div style="display: flex; gap: 4px;">
+        <input type="text" name="imageUrl" value="{{entity.imageUrl}}" placeholder="path/to/image.webp">
+        <button type="button" class="lex-io-btn" data-action="browseImage" title="Browse Files">
+          <i class="fa-solid fa-folder-open"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ROW 2.5: Colors -->
+  <div style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; background: var(--lex-panel-bg); border: 1px solid var(--lex-border); padding: 8px 10px; border-radius: 4px;">
+    <div class="lex-form-group" style="margin: 0;">
+      <label>Border & Icon Color</label>
+      <div style="display: flex; gap: 4px; align-items: center;">
+        <input type="color" class="codex-editor-color-picker" data-target-input="customColor" value="{{#if entity.customColor}}{{entity.customColor}}{{else}}#00d2ff{{/if}}" style="width: 34px; height: 29px; padding: 2px; cursor: pointer;" />
+        <input type="text" name="customColor" value="{{entity.customColor}}" placeholder="Default" />
+        <button type="button" class="lex-io-btn codex-clear-color-btn" data-target-input="customColor" title="Reset Border Color">
+          <i class="fa-solid fa-rotate-left"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="lex-form-group" style="margin: 0;">
+      <label>Header Banner Fill Color</label>
+      <div style="display: flex; gap: 4px; align-items: center;">
+        <input type="color" class="codex-editor-color-picker" data-target-input="bannerColor" value="{{#if entity.bannerColor}}{{entity.bannerColor}}{{else}}#ff3344{{/if}}" style="width: 34px; height: 29px; padding: 2px; cursor: pointer;" />
+        <input type="text" name="bannerColor" value="{{entity.bannerColor}}" placeholder="None" />
+        <button type="button" class="lex-io-btn codex-clear-color-btn" data-target-input="bannerColor" title="Clear Banner Color">
+          <i class="fa-solid fa-ban"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="lex-form-group-checkbox" style="margin: 0 0 4px 0; display: flex; align-items: center; gap: 6px;">
+      <input type="checkbox" name="tintBody" id="codexTintBody" {{#if entity.tintBody}}checked{{/if}} />
+      <label for="codexTintBody" style="margin: 0; cursor: pointer; white-space: nowrap;">Tint Body</label>
+    </div>
+  </div>
+
+  <!-- ROW 3: Summary & Tags -->
+  <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 10px;">
+    <div class="lex-form-group" style="margin: 0;">
+      <label>Summary Callout (Optional - Supports @g[Links] & @UUID)</label>
+      <textarea name="frontmatter.pitch" rows="2" placeholder="Short summary shown at the top of the card...">{{entity.frontmatter.pitch}}</textarea>
+    </div>
+
+    <div class="lex-form-group" style="margin: 0;">
+      <label>Tags (Comma Separated)</label>
+      <input type="text" name="metadata.tags" value="{{entity.metadata.tags}}" placeholder="Session12, Hostile, Boss">
+      <label style="margin-top: 6px;">Connected Card (Draws Thread Line)</label>
+      <select name="metadata.pillar">
+        {{selectOptions parentChoices selected=entity.metadata.pillar blank="None"}}
+      </select>
+    </div>
+  </div>
+
+  <!-- ROW 4: Main Body + Quick Insert Bar -->
+  <div class="lex-form-group" style="margin: 0;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 6px;">
+      <label style="margin: 0;">Card Body (Drag Actors, Spells, Macros, Tables, or Audio here)</label>
+      <div style="display: flex; gap: 4px;">
+        <button type="button" class="lex-io-btn" data-action="insertTodo" style="padding: 2px 8px; font-size: 0.7em;">
+          <i class="fa-solid fa-square-check"></i> + [ ] Task
+        </button>
+        <button type="button" class="lex-io-btn" data-action="insertClock" style="padding: 2px 8px; font-size: 0.7em;">
+          <i class="fa-solid fa-clock"></i> + [Clock]
+        </button>
+        <button type="button" class="lex-io-btn" data-action="autoLinkCard" style="padding: 2px 8px; font-size: 0.7em; border-color: var(--lex-accent); color: var(--lex-accent);" title="Automatically wrap known Lexicon terms in @g[key]">
+          <i class="fa-solid fa-wand-magic-sparkles"></i> Auto-Link @g
+        </button>
+      </div>
+    </div>
+
+    <div class="codex-check-builder-bar">
+      <select class="codex-check-type-select" title="Skill or Save">
+        <option value="perception">Perception</option>
+        <option value="stealth">Stealth</option>
+        <option value="athletics">Athletics</option>
+        <option value="acrobatics">Acrobatics</option>
+        <option value="thievery">Thievery</option>
+        <option value="diplomacy">Diplomacy</option>
+        <option value="deception">Deception</option>
+        <option value="intimidation">Intimidation</option>
+        <option value="computers">Computers</option>
+        <option value="piloting">Piloting</option>
+        <option value="engineering">Engineering</option>
+        <option value="arcana">Arcana</option>
+        <option value="occultism">Occultism</option>
+        <option value="religion">Religion</option>
+        <option value="nature">Nature</option>
+        <option value="society">Society</option>
+        <option value="survival">Survival</option>
+        <option value="medicine">Medicine</option>
+        <option value="crafting">Crafting</option>
+        <option value="fortitude">Fortitude Save</option>
+        <option value="reflex">Reflex Save</option>
+        <option value="will">Will Save</option>
+        <option value="flat">Flat Check</option>
+      </select>
+
+      <select class="codex-check-lvl-select" title="Set DC by Level">
+        <option value="">Lvl -> DC</option>
+        <option value="0">Lvl 0 (14)</option>
+        <option value="1">Lvl 1 (15)</option>
+        <option value="2">Lvl 2 (16)</option>
+        <option value="3">Lvl 3 (18)</option>
+        <option value="4">Lvl 4 (19)</option>
+        <option value="5">Lvl 5 (20)</option>
+        <option value="6">Lvl 6 (22)</option>
+        <option value="7">Lvl 7 (23)</option>
+        <option value="8">Lvl 8 (24)</option>
+        <option value="9">Lvl 9 (26)</option>
+        <option value="10">Lvl 10 (27)</option>
+        <option value="12">Lvl 12 (30)</option>
+        <option value="15">Lvl 15 (34)</option>
+        <option value="20">Lvl 20 (40)</option>
+      </select>
+
+      <input type="number" class="codex-check-dc-input" value="20" min="1" max="99" title="Target DC" style="width: 58px;" />
+
+      <label class="codex-check-flag" title="Secret GM Roll">
+        <input type="checkbox" class="codex-check-secret" /> Secret
+      </label>
+
+      <label class="codex-check-flag" title="Basic Save">
+        <input type="checkbox" class="codex-check-basic" /> Basic
+      </label>
+
+      <button type="button" class="lex-io-btn" data-action="insertCheck" style="border-color: var(--lex-accent); color: var(--lex-accent);">
+        <i class="fa-solid fa-dice-d20"></i> + @Check
+      </button>
+    </div>
+
+    <textarea name="deepLore" rows="8" placeholder="Write notes, drop @UUID links, add [ ] tasks, or insert [clock:0/4:Name] trackers...">{{entity.deepLore}}</textarea>
+  </div>
+
+  <!-- ROW 5: Optional Details -->
+  <details style="border: 1px solid #30363d; border-radius: 4px; padding: 8px 12px; background: #0d1117;">
+    <summary style="cursor: pointer; color: #8b949e; font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.08em;">
+      Optional Details (Location, Faction & Bullet Points)
+    </summary>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px;">
+      <div class="lex-form-group" style="margin: 0;">
+        <label>Location / Origin</label>
+        <input type="text" name="metadata.origin" value="{{entity.metadata.origin}}" placeholder="e.g. Absalom Station / Otari">
+      </div>
+      <div class="lex-form-group" style="margin: 0;">
+        <label>Faction / Affiliation</label>
+        <input type="text" name="metadata.allegiance" value="{{entity.metadata.allegiance}}" placeholder="e.g. Starfinder Society">
+      </div>
+    </div>
+    <div class="lex-form-group" style="margin: 8px 0 0 0;">
+      <label>Bullet Points / Goals (One per line)</label>
+      <textarea name="frontmatter.hooks" rows="2" placeholder="Key goals or bullet points shown on the card...">{{entity.frontmatter.hooks}}</textarea>
+    </div>
+  </details>
+
+  <!-- ROW 6: Sync to Lexicon -->
+  <div class="lex-form-group-checkbox" style="display: flex; align-items: center; gap: 8px; margin: 0; padding-top: 4px;">
+    <input type="checkbox" name="exportToLexicon" id="exportToLexicon" {{#if entity.exportToLexicon}}checked{{/if}}>
+    <label for="exportToLexicon" style="margin: 0; cursor: pointer; color: #8b949e;">Also save Summary to Player Lexicon glossary</label>
+  </div>
+
+  <!-- ROW 7: Save / Delete -->
+  <div style="display: flex; gap: 10px; align-items: stretch;">
+    <div class="codex-manifest-slot" style="flex: 1; display: {{#if showTacticalManifest}}flex{{else}}none{{/if}};">
+      {{#if isBound}}
+        <button type="button" class="lex-bound-badge" disabled title="Architect ID: {{entity.linkedArchitectId}}">
+          <i class="fa-solid fa-link"></i> Linked to Architect
+        </button>
+      {{else}}
+        <button type="button" class="lex-save-btn" data-action="manifestTactical" style="width: 100%; background: #238636; border-color: #2ea043; padding: 10px;">
+          <i class="fa-solid fa-chess-pawn"></i> Send to NPC Architect
+        </button>
+      {{/if}}
+    </div>
+
+    <button type="button" class="lex-save-btn" data-action="saveRecord" style="flex: 2; padding: 10px;">
+      <i class="fa-solid fa-floppy-disk"></i> Save Card
+    </button>
+
+    {{#if isExisting}}
+      <button type="button" class="lex-delete-btn" data-action="deleteRecord" title="Delete Card">
+        <i class="fa-solid fa-trash-can"></i>
+      </button>
+    {{/if}}
+  </div>
+</form>

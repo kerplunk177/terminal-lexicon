@@ -1,0 +1,64 @@
+<div class="lex-card" 
+     data-key="{{key}}" 
+     data-category="{{category.id}}" 
+     data-depth="{{depth}}">
+  
+  <div class="lex-card-header">
+    <div class="lex-badge">
+      <i class="{{category.icon}}"></i>
+      <span class="lex-code">{{category.terminalCode}}</span>
+    </div>
+    
+    <span class="lex-title">{{name}}</span>
+
+    {{#if isGM}}
+      {{#if encrypted}}
+        <button type="button" class="lex-gm-decrypt-btn" title="Unlock for Players">
+          <i class="fa-solid fa-lock-open"></i> UNLOCK
+        </button>
+      {{else}}
+        <button type="button" class="lex-gm-lock-btn" title="Lock / Hide from Players">
+          <i class="fa-solid fa-lock"></i>
+        </button>
+      {{/if}}
+    {{/if}}
+  </div>
+
+  <div class="lex-card-body">
+    {{#if encrypted}}
+      <div class="lex-encrypted-warning">
+        <i class="fa-solid fa-lock"></i>
+        <span>LOCKED ENTRY // UNKNOWN</span>
+      </div>
+      <div class="lex-encrypted-cipher"></div>
+    {{else}}
+      <div class="lex-content">{{{enrichedBlurb}}}</div>
+    {{/if}}
+  </div>
+
+  {{#if aliases.length}}
+    {{#unless encrypted}}
+      <div class="lex-card-footer">
+        <span class="lex-alias-label">AKA:</span>
+        <span class="lex-alias-list">{{join aliases ", "}}</span>
+      </div>
+    {{else}}
+      {{#if isGM}}
+        <div class="lex-card-footer">
+          <span class="lex-alias-label" style="color: #ff3344;">AKA (LOCKED):</span>
+          <span class="lex-alias-list">{{join aliases ", "}}</span>
+        </div>
+      {{/if}}
+    {{/unless}}
+  {{/if}}
+
+  {{#if tags.length}}
+    {{#unless encrypted}}
+      <div class="lex-card-footer" style="display: flex; flex-wrap: wrap; gap: 4px;">
+        {{#each tags}}
+          <span class="codex-tag lex-tag-pill" data-lex-tag="{{this}}" style="font-size: 0.8em; padding: 1px 6px;">#{{this}}</span>
+        {{/each}}
+      </div>
+    {{/unless}}
+  {{/if}}
+</div>

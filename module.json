@@ -1,0 +1,31 @@
+{
+    "id": "terminal-lexicon",
+    "title": "Terminal Lexicon",
+    "description": "An in-universe CRT terminal glossary with nested hovers, encrypted clearance states, and headless GM worldbuilding tools.",
+    "version": "1.0.0",
+    "compatibility": {
+      "minimum": "14",
+      "verified": "14",
+      "maximum": "14"
+    },
+    "authors": [
+      {
+        "name": "Sean Wright",
+        "flags": {}
+      }
+    ],
+    "esmodules": [
+      "scripts/main.js"
+    ],
+    "styles": [
+      {
+        "src": "styles/terminal-lexicon.css"
+      },
+      {
+        "src": "styles/categories.css"
+      }
+    ],
+    "manifest": "https://raw.githubusercontent.com/kerplunk177/terminal-lexicon/main/module.json",
+    "download": "https://github.com/kerplunk177/terminal-lexicon/releases/download/1.0.0/module.zip",
+    "flags": {}
+  }

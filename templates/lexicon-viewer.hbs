@@ -1,0 +1,112 @@
+<div class="lex-viewer-shell" data-category="{{category.id}}">
+  {{#if notFound}}
+    <div class="lex-no-selection">
+      <i class="fa-solid fa-triangle-exclamation"></i>
+      <p>Entry not found in Lexicon.</p>
+    </div>
+  {{else}}
+    <header class="lex-viewer-header">
+      <div class="lex-viewer-title-block">
+        <div class="lex-badge">
+          <i class="{{displayIcon}}"></i>
+          <span>{{category.label}}</span>
+        </div>
+        <h2 class="lex-viewer-title">{{name}}</h2>
+        {{#if aliases.length}}
+          {{#unless encrypted}}
+            <div class="lex-viewer-aliases">
+              <span class="lex-alias-label">AKA:</span> {{join aliases ", "}}
+            </div>
+          {{else}}
+            {{#if isGM}}
+              <div class="lex-viewer-aliases">
+                <span class="lex-alias-label" style="color: #ff3344;">AKA (LOCKED):</span> {{join aliases ", "}}
+              </div>
+            {{/if}}
+          {{/unless}}
+        {{/if}}
+        {{#if tags.length}}
+          {{#unless encrypted}}
+            <div class="anchor-tags" style="margin-top: 6px;">
+              {{#each tags}}
+                <span class="codex-tag lex-tag-pill" data-lex-tag="{{this}}">#{{this}}</span>
+              {{/each}}
+            </div>
+          {{/unless}}
+        {{/if}}
+      </div>
+
+      <div class="lex-viewer-gm-bar">
+        {{#if canLocateOnAtlas}}
+          <button type="button" class="lex-gm-decrypt-btn" data-action="locateOnAtlas" title="Show on World Atlas Map">
+            <i class="fa-solid fa-map-location-dot"></i> MAP
+          </button>
+        {{/if}}
+        {{#unless encrypted}}
+          <button type="button" class="lex-gm-decrypt-btn" data-action="openNativeJournal" title="Open in Standard Foundry Journal">
+            <i class="fa-solid fa-book-open"></i>
+          </button>
+        {{/unless}}
+        {{#if isGM}}
+          <button type="button" class="lex-gm-decrypt-btn" data-action="pinToCodex" title="Pin to Codex Board">
+            <i class="fa-solid fa-thumbtack"></i>
+          </button>
+          <button type="button" class="lex-gm-decrypt-btn" data-action="copyTag" title="Copy @g[{{key}}]">
+            <i class="fa-solid fa-copy"></i> @g
+          </button>
+          <button type="button" class="lex-gm-decrypt-btn" data-action="editEntry" title="{{#if isExternal}}Import to Lexicon{{else}}Edit Entry{{/if}}">
+            <i class="fa-solid fa-pen-to-square"></i> {{#if isExternal}}IMPORT{{else}}EDIT{{/if}}
+          </button>
+          {{#unless isExternal}}
+            {{#if encrypted}}
+              <button type="button" class="lex-gm-decrypt-btn" data-action="toggleLock" title="Unlock for Players">
+                <i class="fa-solid fa-lock-open"></i> UNLOCK
+              </button>
+            {{else}}
+              <button type="button" class="lex-gm-lock-btn" data-action="toggleLock" title="Lock / Hide from Players">
+                <i class="fa-solid fa-lock"></i> LOCK
+              </button>
+            {{/if}}
+          {{/unless}}
+        {{/if}}
+      </div>
+    </header>
+
+    <section class="lex-viewer-body">
+      {{#if encrypted}}
+        <div class="lex-encrypted-warning">
+          <i class="fa-solid fa-lock"></i>
+          <span>LOCKED ENTRY // UNKNOWN</span>
+        </div>
+        <div class="lex-encrypted-cipher"></div>
+      {{else}}
+        {{#if atlasStats.length}}
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; margin-bottom: 14px; background: var(--lex-panel-bg); border: 1px solid var(--lex-border); padding: 8px; border-radius: 4px;">
+            {{#each atlasStats as |st|}}
+              <div>
+                <div style="font-size: 0.65em; color: var(--lex-text-muted); text-transform: uppercase;">{{st.label}}</div>
+                <strong style="font-size: 0.85em; color: var(--lex-accent);">{{st.value}}</strong>
+              </div>
+            {{/each}}
+          </div>
+        {{/if}}
+
+        {{#if enrichedBlurb}}
+          <div class="lex-viewer-blurb">
+            {{{enrichedBlurb}}}
+          </div>
+        {{/if}}
+
+        {{#if hasDescription}}
+          <div class="lex-viewer-description">
+            {{{enrichedDescription}}}
+          </div>
+        {{else}}
+          {{#unless enrichedBlurb}}
+            <p class="lex-empty">No additional details recorded.</p>
+          {{/unless}}
+        {{/if}}
+      {{/if}}
+    </section>
+  {{/if}}
+</div>
