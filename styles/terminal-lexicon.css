@@ -2870,3 +2870,56 @@ body.lex-theme-fantasy .codex-thread-line {
   border-style: dashed;
   opacity: 0.6;
 }
+   #lexicon-matrix .window-content {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+  }
+  
+  #lexicon-matrix .lex-matrix-shell {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+  
+  #lexicon-matrix .lex-rail,
+  #lexicon-matrix .lex-directory,
+  #lexicon-matrix .lex-editor-pane {
+    min-height: 0;
+    max-height: 100%;
+  }
+  
+  #lexicon-matrix .lex-rail {
+    overflow-y: auto;
+  }
+  
+  #lexicon-matrix .lex-directory {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  
+  #lexicon-matrix .lex-dir-header,
+  #lexicon-matrix .lex-search-bar {
+    flex-shrink: 0;
+  }
+  
+  #lexicon-matrix .lex-term-list {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  
+  #lexicon-matrix .lex-term-row {
+    flex-shrink: 0;
+  }
+  
+  #lexicon-matrix .lex-editor-pane {
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
