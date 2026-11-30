@@ -2,7 +2,7 @@
     "id": "terminal-lexicon",
     "title": "Terminal Lexicon",
     "description": "An in-universe CRT terminal glossary with nested hovers, encrypted clearance states, and headless GM worldbuilding tools.",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "compatibility": {
       "minimum": "14",
       "verified": "14",
