@@ -3,13 +3,34 @@ import { GlossaryDB } from "./db.js";
 import { TooltipManager } from "./ui/tooltip-manager.js";
 import { LexAutocomplete } from "./ui/lex-autocomplete.js";
 import { LexiconMatrixApp } from "./apps/lexicon-matrix.js";
+import { LexiconEncyclopediaApp } from "./apps/lexicon-encyclopedia.js";
+import { LexiconViewerApp } from "./apps/lexicon-viewer.js";
 import { CampaignCodexApp } from "./apps/campaign-codex.js";
+import { CodexDB } from "./codex-db.js";
 import { CodexAPI } from "./api.js";
 
 window.TerminalLexicon = {
   registry: new Map(),
   aliasMap: new Map(),
   _observerTimer: null,
+  _bypassNativeJournalUntil: 0,
+
+  /**
+   * Opens a native Foundry JournalEntry sheet while temporarily bypassing the Quick Insert redirect.
+   */
+  openNativeJournal(journal, options = {}) {
+    if (!journal?.sheet) return null;
+    this._bypassNativeJournalUntil = Date.now() + 1500;
+    journal.sheet._lexAllowNativeSession = true;
+    return journal.sheet.render(true, options);
+  },
+
+  isNativeJournalBypassed(app = null) {
+    if (Date.now() < this._bypassNativeJournalUntil) return true;
+    if (app?._lexAllowNativeSession) return true;
+    if (app?.document?.parent?.sheet?._lexAllowNativeSession) return true;
+    return false;
+  },
 
   hydrate(data) {
     this.registry.clear();
@@ -271,7 +292,555 @@ window.TerminalLexicon = {
 
     working = working.replace(/__LEX_PROTECTED_(\d+)__/g, (_, idx) => protectedTokens[Number(idx)]);
     return { text: working, count };
+  },
+
+  /**
+   * Builds an inline [redact:...] span. Players get solid block characters (never the raw text),
+   * while GMs see crimson text they can click to unredact live.
+   */
+  createRedactedSpan(secretText) {
+    const raw = (secretText || "").trim();
+    const span = document.createElement("span");
+    span.classList.add("lex-redacted");
+
+    if (game.user?.isGM) {
+      span.classList.add("is-gm");
+      span.dataset.redactRaw = raw;
+      span.textContent = raw;
+      span.title = "Redacted for Players (Click to Unredact Live)";
+    } else {
+      span.classList.add("is-player");
+      const plain = raw.replace(/<[^>]+>/g, "");
+      span.textContent = plain.replace(/\S/g, "\u2588") || "\u2588\u2588\u2588\u2588";
+      span.title = "Classified / Redacted";
+    }
+    return span;
+  },
+
+  /**
+   * GM-only click handler that strips a single [redact:...] tag directly in its source
+   * (Lexicon entry, linked Journal page, Codex card, or open Foundry Journal) and syncs live.
+   */
+  initRedactionClickHandler() {
+    if (!game.user?.isGM) return;
+
+    document.addEventListener("click", async (e) => {
+      const target = e.target.closest?.(".lex-redacted.is-gm");
+      if (!target) return;
+
+      const raw = target.dataset.redactRaw;
+      if (!raw) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      const escaped = raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const redactRegex = new RegExp(`\\[redact:\\s*${escaped}\\s*\\]`, "i");
+
+      // Case 1: Inside LexiconViewerApp
+      if (target.closest("#lexicon-viewer")) {
+        const viewer = foundry.applications.instances.get("lexicon-viewer");
+        if (!viewer) return;
+
+        // External journal page mode
+        if (viewer.externalDoc && !viewer.termKey) {
+          const content = viewer.externalDoc.text?.content || "";
+          if (redactRegex.test(content)) {
+            await viewer.externalDoc.update({ "text.content": content.replace(redactRegex, raw) });
+            ui.notifications.info(`Unredacted "${raw}".`);
+            viewer.render();
+          }
+          return;
+        }
+
+        // Standard Lexicon term (blurb, description, or linked external journal page)
+        if (viewer.termKey) {
+          const allTerms = await GlossaryDB.getAllTerms();
+          const term = allTerms[viewer.termKey];
+          if (!term) return;
+
+          let changed = false;
+          if (term.linkedJournalUuid) {
+            const linkedPage = await viewer._resolveLinkedJournalPage(term.linkedJournalUuid);
+            const linkedHtml = linkedPage?.text?.content || "";
+            if (redactRegex.test(linkedHtml)) {
+              await linkedPage.update({ "text.content": linkedHtml.replace(redactRegex, raw) });
+              changed = true;
+            }
+          }
+
+          const updatedTerm = foundry.utils.deepClone(term);
+          if (redactRegex.test(updatedTerm.blurb || "")) {
+            updatedTerm.blurb = updatedTerm.blurb.replace(redactRegex, raw);
+            changed = true;
+          }
+          if (redactRegex.test(updatedTerm.description || "")) {
+            updatedTerm.description = updatedTerm.description.replace(redactRegex, raw);
+            changed = true;
+          }
+
+          if (changed) {
+            await GlossaryDB.setTerm(viewer.termKey, updatedTerm);
+            ui.notifications.info(`Unredacted "${raw}" in ${term.name}.`);
+            viewer.render();
+          }
+        }
+        return;
+      }
+
+      // Case 2: Inside a Campaign Codex Card
+      const codexCard = target.closest(".codex-pin-card[data-entity-key]");
+      if (codexCard) {
+        const key = codexCard.dataset.entityKey;
+        const all = await CodexDB.getAllEntities();
+        const ent = all[key];
+        if (!ent) return;
+
+        let changed = false;
+        const nextPitch = ent.frontmatter?.pitch || "";
+        const nextLore = ent.deepLore || "";
+        const updated = foundry.utils.deepClone(ent);
+
+        if (redactRegex.test(nextPitch)) {
+          updated.frontmatter = { ...(updated.frontmatter || {}), pitch: nextPitch.replace(redactRegex, raw) };
+          changed = true;
+        }
+        if (redactRegex.test(nextLore)) {
+          updated.deepLore = nextLore.replace(redactRegex, raw);
+          changed = true;
+        }
+
+        if (changed) {
+          await CodexDB.saveEntity(key, updated);
+          ui.notifications.info(`Unredacted "${raw}" in ${ent.name}.`);
+          foundry.applications.instances.get("campaign-codex")?.render();
+        }
+        return;
+      }
+
+      // Case 3: Inside a native Foundry Journal Page
+      const pageEl = target.closest("[data-page-id]");
+      if (pageEl) {
+        const pageId = pageEl.dataset.pageId;
+        for (const j of game.journal.contents) {
+          const page = j.pages.get(pageId);
+          if (!page) continue;
+          const content = page.text?.content || "";
+          if (redactRegex.test(content)) {
+            await page.update({ "text.content": content.replace(redactRegex, raw) });
+            ui.notifications.info(`Unredacted "${raw}" in ${page.name}.`);
+          }
+          break;
+        }
+      }
+    });
+  },
+
+  /**
+   * Ensures locked Lexicon Archive pages have default ownership NONE (hidden from player Quick Insert)
+   * and unlocked pages have default ownership OBSERVER (searchable in player Quick Insert).
+   */
+  async syncArchivePageOwnership() {
+    if (!game.user?.isGM) return;
+    const archive = await GlossaryDB.getArchiveJournal();
+    if (!archive) return;
+
+    const updates = [];
+    for (const page of archive.pages) {
+      const termData = page.getFlag("terminal-lexicon", "termData");
+      if (!termData) continue;
+
+      const desiredDefault = termData.encrypted
+        ? CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE
+        : CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER;
+      const currentDefault = page.ownership?.default;
+
+      if (currentDefault !== desiredDefault) {
+        updates.push({
+          _id: page.id,
+          "ownership.default": desiredDefault
+        });
+      }
+    }
+
+    if (updates.length) {
+      await archive.updateEmbeddedDocuments("JournalEntryPage", updates);
+    }
+  },
+
+  /**
+   * Intercepts raw JournalEntry / JournalEntryPage opens (such as Quick Insert results)
+   * for Lexicon Archive pages and Codex Board cards, routing them into LexiconViewerApp
+   * or CampaignCodexApp with zero flicker.
+   */
+  handleQuickInsertJournalRedirect(app, htmlOrEl, options = {}) {
+    if (!game.settings.get("terminal-lexicon", "redirectQuickInsert")) return false;
+    if (this.isNativeJournalBypassed(app)) return false;
+
+    const doc = app?.document;
+    if (!doc) return false;
+
+    const el = htmlOrEl instanceof HTMLElement ? htmlOrEl : htmlOrEl?.[0] || app.element;
+    const isPageSheet = doc.documentName === "JournalEntryPage";
+    const journal = isPageSheet ? doc.parent : doc;
+    if (!journal || journal.documentName !== "JournalEntry") return false;
+
+    const isArchive = Boolean(journal.getFlag("terminal-lexicon", "isLexiconArchive"));
+    const isCodex = Boolean(
+      journal.getFlag("terminal-lexicon", "isCodexDatabase") ||
+        journal.getFlag("terminal-lexicon", "isSharedCodexDatabase") ||
+        journal.getFlag("terminal-lexicon", "isPlayerCodexDatabase")
+    );
+
+    if (!isArchive && !isCodex) return false;
+
+    let targetPage = null;
+    if (isPageSheet) {
+      targetPage = doc;
+    } else {
+      const requestedPageId = options?.pageId || app?.options?.pageId || null;
+      if (requestedPageId) {
+        targetPage = journal.pages.get(requestedPageId) || null;
+      }
+    }
+
+    // 1. Lexicon Archive Redirect
+    if (isArchive) {
+      // Opening the root Archive journal without a specific pageId (e.g. from Journal Directory)
+      // stays native so users can browse the full book if they want.
+      if (!targetPage) {
+        app._lexAllowNativeSession = true;
+        return false;
+      }
+
+      const termData = targetPage.getFlag("terminal-lexicon", "termData");
+      if (!termData?.key) return false;
+
+      const entry = this.lookup(termData.key);
+      if (el?.style) el.style.display = "none";
+      queueMicrotask(() => app.close({ animate: false }));
+
+      if (entry?.encrypted && !game.user.isGM) {
+        ui.notifications.warn("That Lexicon entry is locked.");
+        return true;
+      }
+
+      LexiconViewerApp.open(termData.key);
+      return true;
+    }
+
+    // 2. Campaign Codex Board Card Redirect
+    if (isCodex) {
+      if (el?.style) el.style.display = "none";
+      queueMicrotask(() => app.close({ animate: false }));
+
+      const entityData = targetPage?.getFlag("terminal-lexicon", "entityData") || null;
+      const codexApp = CampaignCodexApp.open();
+
+      if (entityData?.key) {
+        const targetBoard = entityData.board;
+        (async () => {
+          if (targetBoard && codexApp.activeBoard !== "all" && codexApp.activeBoard !== targetBoard) {
+            codexApp.activeBoard = targetBoard;
+            await game.user?.setFlag("terminal-lexicon", "lastBoard", targetBoard);
+            await codexApp.render({ force: true });
+          }
+          setTimeout(() => {
+            codexApp._onFocusCard(null, { dataset: { entityKey: entityData.key } });
+          }, 120);
+        })();
+      }
+      return true;
+    }
+
+    return false;
+  },
+
+  initQuickInsertBridge() {
+    // AppV2 JournalEntrySheet & PageSheet hooks (Foundry v13/v14)
+    Hooks.on("renderJournalEntrySheet", (app, element, context, options) => {
+      this.handleQuickInsertJournalRedirect(app, element, options);
+    });
+    Hooks.on("renderJournalEntryPageSheet", (app, element, context, options) => {
+      this.handleQuickInsertJournalRedirect(app, element, options);
+    });
+    // Legacy AppV1 fallbacks
+    Hooks.on("renderJournalSheet", (app, html) => {
+      this.handleQuickInsertJournalRedirect(app, html, app?.options || {});
+    });
+    Hooks.on("renderJournalPageSheet", (app, html) => {
+      this.handleQuickInsertJournalRedirect(app, html, app?.options || {});
+    });
+
+    // Clear native-session flag whenever an Archive Journal window is closed
+    for (const closeHook of ["closeJournalEntrySheet", "closeJournalSheet"]) {
+      Hooks.on(closeHook, (app) => {
+        if (app?._lexAllowNativeSession) delete app._lexAllowNativeSession;
+      });
+    }
+
+   // Keep Archive page ownership synced and re-decorate Quick Insert when pages change
+   for (const pageHook of ["createJournalEntryPage", "updateJournalEntryPage"]) {
+    Hooks.on(pageHook, (page, changes, options, userId) => {
+      const isArchive = Boolean(page.parent?.getFlag("terminal-lexicon", "isLexiconArchive"));
+      const isCodex = Boolean(
+        page.parent?.getFlag("terminal-lexicon", "isCodexDatabase") ||
+          page.parent?.getFlag("terminal-lexicon", "isSharedCodexDatabase") ||
+          page.parent?.getFlag("terminal-lexicon", "isPlayerCodexDatabase")
+      );
+
+      if (game.user?.isGM && userId === game.user.id && isArchive) {
+        const termData = page.getFlag("terminal-lexicon", "termData");
+        if (termData) {
+          const desiredDefault = termData.encrypted
+            ? CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE
+            : CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER;
+
+          if (page.ownership?.default !== desiredDefault) {
+            page.update({ "ownership.default": desiredDefault });
+          }
+        }
+      }
+
+      if (isArchive || isCodex) {
+        clearTimeout(this._qiSyncTimer);
+        this._qiSyncTimer = setTimeout(() => this.syncQuickInsertIndex(), 200);
+      }
+    });
   }
+
+  this._hookQuickInsertLifecycle();
+},
+
+/**
+ * Hooks Quick Insert v3 open/toggle/forceIndex so Lexicon & Codex entries stay
+ * deduplicated, cleanly named, and styled with their real icons automatically.
+ */
+_hookQuickInsertLifecycle() {
+  const attach = () => {
+    const QI = window.QuickInsert;
+    if (!QI) return false;
+
+    if (!QI._lexPatched) {
+      QI._lexPatched = true;
+
+      for (const methodName of ["open", "toggle"]) {
+        if (typeof QI[methodName] === "function") {
+          const orig = QI[methodName].bind(QI);
+          QI[methodName] = (...args) => {
+            try {
+              this.syncQuickInsertIndex();
+            } catch (err) {
+              console.warn("Terminal Lexicon | Quick Insert sync failed:", err);
+            }
+            return orig(...args);
+          };
+        }
+      }
+
+      if (typeof QI.forceIndex === "function") {
+        const origForce = QI.forceIndex.bind(QI);
+        QI.forceIndex = (...args) => {
+          const res = origForce(...args);
+          Promise.resolve(res).finally(() => {
+            setTimeout(() => this.syncQuickInsertIndex(), 150);
+          });
+          return res;
+        };
+      }
+    }
+
+    if (QI.hasIndex) {
+      this.syncQuickInsertIndex();
+      return true;
+    }
+    return false;
+  };
+
+  if (attach()) return;
+
+  let attempts = 0;
+  const poll = setInterval(() => {
+    attempts++;
+    if (attach() || attempts >= 25) {
+      clearInterval(poll);
+    }
+  }, 400);
+},
+
+/**
+ * Synchronous O(N) pass over Quick Insert's SearchLib index:
+ * - Deduplicates external journal pages already linked to an accessible Lexicon entry.
+ * - Shortens Lexicon & Codex page names so FuzzySort ranks them first.
+ * - Applies custom Lexicon/Codex icons, colors, taglines, tooltips, and @g[...] links.
+ */
+syncQuickInsertIndex() {
+  const QI = window.QuickInsert;
+  const lib = QI?.searchLib;
+  const everything = lib?.index?.everything;
+  if (!QI || !lib || !Array.isArray(everything) || !everything.length) return;
+  if (!game.settings.get("terminal-lexicon", "redirectQuickInsert")) return;
+
+  const hasRegistry = this.registry.size > 0;
+  const archive = game.journal.find((j) => j.getFlag("terminal-lexicon", "isLexiconArchive"));
+  const archivePrefix = archive ? `${archive.uuid}.JournalEntryPage.` : null;
+
+  const linkedUuidsToHide = new Set();
+  const entryByPageUuid = new Map();
+
+  if (hasRegistry) {
+    for (const entry of this.registry.values()) {
+      if (archivePrefix && entry.pageId) {
+        entryByPageUuid.set(`${archivePrefix}${entry.pageId}`, entry);
+      }
+      if (entry.linkedJournalUuid && (!entry.encrypted || game.user?.isGM)) {
+        linkedUuidsToHide.add(entry.linkedJournalUuid);
+        try {
+          const linkedDoc = fromUuidSync(entry.linkedJournalUuid);
+          if (linkedDoc?.documentName === "JournalEntry") {
+            const firstPage = linkedDoc.pages?.contents?.[0];
+            if (firstPage?.uuid) linkedUuidsToHide.add(firstPage.uuid);
+          }
+        } catch {}
+      }
+    }
+  }
+
+  const codexJournals = game.journal.filter(
+    (j) =>
+      j.getFlag("terminal-lexicon", "isCodexDatabase") ||
+      j.getFlag("terminal-lexicon", "isSharedCodexDatabase") ||
+      j.getFlag("terminal-lexicon", "isPlayerCodexDatabase")
+  );
+  const boardNameMap = new Map();
+  for (const cj of codexJournals) {
+    const boards = cj.getFlag("terminal-lexicon", "boards") || [];
+    for (const b of boards) {
+      if (b?.id && b?.name) boardNameMap.set(b.id, b.name);
+    }
+  }
+
+  const codexCardByUuid = new Map();
+  for (const cj of codexJournals) {
+    for (const page of cj.pages) {
+      const entityData = page.getFlag("terminal-lexicon", "entityData");
+      if (entityData?.key) {
+        codexCardByUuid.set(page.uuid, {
+          entity: entityData,
+          boardName: boardNameMap.get(entityData.board) || "Board"
+        });
+      }
+    }
+  }
+
+  if (!hasRegistry && !codexCardByUuid.size) return;
+
+  const toRemove = [];
+  const toReplace = [];
+
+  for (const item of everything) {
+    const uuid = item?.uuid;
+    if (!uuid) continue;
+
+    // 1. Hide duplicate external journal pages that back a Lexicon entry
+    if (linkedUuidsToHide.has(uuid)) {
+      toRemove.push(uuid);
+      continue;
+    }
+
+    // 2. Decorate Lexicon Archive entries
+    if (hasRegistry && archivePrefix && uuid.startsWith(archivePrefix)) {
+      const entry = entryByPageUuid.get(uuid);
+      if (!entry || (entry.encrypted && !game.user?.isGM)) {
+        toRemove.push(uuid);
+        continue;
+      }
+
+      const cat = getCategory(entry.category);
+      const iconClass = entry.customIcon || cat.icon || "fa-solid fa-terminal";
+      const accentColor = entry.encrypted ? "#ff3344" : cat.accentColor || "#00d2ff";
+      const badgeText = entry.encrypted
+        ? `Lexicon (Locked) · ${cat.label}`
+        : `Lexicon · ${cat.label}`;
+      const sig = `lex|${entry.name}|${iconClass}|${accentColor}|${badgeText}|${entry.key}`;
+
+      if (item._lexQuickInsertSig !== sig) {
+        item.name = entry.name;
+        item._lexQuickInsertSig = sig;
+        Object.defineProperty(item, "icon", {
+          configurable: true,
+          enumerable: true,
+          get: () => `<i class="${iconClass} entity-icon" style="color: ${accentColor};"></i>`
+        });
+        Object.defineProperty(item, "tagline", {
+          configurable: true,
+          enumerable: true,
+          get: () => badgeText
+        });
+        Object.defineProperty(item, "tooltip", {
+          configurable: true,
+          enumerable: true,
+          get: () => {
+            const cleanBlurb = String(entry.blurb || "").replace(/<[^>]+>/g, "").trim();
+            return cleanBlurb ? `${badgeText} · ${cleanBlurb.slice(0, 140)}` : badgeText;
+          }
+        });
+        Object.defineProperty(item, "journalLink", {
+          configurable: true,
+          enumerable: true,
+          get: () => `@g[${entry.key}]`
+        });
+        toReplace.push(item);
+      }
+      continue;
+    }
+
+    // 3. Decorate Campaign Codex cards
+    const codexHit = codexCardByUuid.get(uuid);
+    if (codexHit) {
+      const { entity, boardName } = codexHit;
+      if (entity.hidden && !game.user?.isGM) {
+        toRemove.push(uuid);
+        continue;
+      }
+
+      const meta = CampaignCodexApp.TYPE_META[entity.type] || CampaignCodexApp.TYPE_META.note;
+      const iconClass = entity.customIcon || meta.icon || "fa-solid fa-thumbtack";
+      const accentColor = entity.customColor || meta.color || "#00d2ff";
+      const badgeText = `Codex · ${boardName}`;
+      const displayName = entity.name || item.name;
+      const sig = `codex|${displayName}|${iconClass}|${accentColor}|${badgeText}`;
+
+      if (item._lexQuickInsertSig !== sig) {
+        item.name = displayName;
+        item._lexQuickInsertSig = sig;
+        Object.defineProperty(item, "icon", {
+          configurable: true,
+          enumerable: true,
+          get: () => `<i class="${iconClass} entity-icon" style="color: ${accentColor};"></i>`
+        });
+        Object.defineProperty(item, "tagline", {
+          configurable: true,
+          enumerable: true,
+          get: () => badgeText
+        });
+        Object.defineProperty(item, "tooltip", {
+          configurable: true,
+          enumerable: true,
+          get: () => `Campaign Codex · ${boardName}`
+        });
+        toReplace.push(item);
+      }
+    }
+  }
+
+  for (const uuid of toRemove) {
+    lib.removeItem(uuid);
+  }
+  for (const item of toReplace) {
+    lib.replaceItem(item);
+  }
+}
 };
 
 Hooks.once("init", () => {
@@ -300,22 +869,24 @@ Hooks.once("init", () => {
     precedence: CONST.KEYBINDING_PRECEDENCE.NORMAL
   });
 
-  // Global Hotkey: L -> Toggle Terminal Lexicon Matrix (GM Only)
+  // Global Hotkey: L -> GM opens Lexicon Matrix, Players open Read-Only Encyclopedia
   game.keybindings.register("terminal-lexicon", "toggle-lexicon", {
-    name: "Toggle Terminal Lexicon Matrix",
-    hint: "Opens or closes the GM Master Lexicon Matrix.",
+    name: "Toggle Terminal Lexicon / Player Encyclopedia",
+    hint: "GMs toggle the Glossary Manager; Players toggle the Read-Only Encyclopedia.",
     editable: [{ key: "KeyL" }],
     onDown: () => {
-      if (!game.user.isGM) return false;
-      const existing = foundry.applications.instances.get("lexicon-matrix");
-      if (existing && existing.rendered) {
-        existing.close();
+      if (game.user.isGM) {
+        const existing = foundry.applications.instances.get("lexicon-matrix");
+        if (existing && existing.rendered) existing.close();
+        else LexiconMatrixApp.open();
       } else {
-        LexiconMatrixApp.open();
+        const existing = foundry.applications.instances.get("lexicon-encyclopedia");
+        if (existing && existing.rendered) existing.close();
+        else LexiconEncyclopediaApp.open();
       }
       return true;
     },
-    restricted: true,
+    restricted: false,
     precedence: CONST.KEYBINDING_PRECEDENCE.NORMAL
   });
 
@@ -327,6 +898,9 @@ Hooks.once("init", () => {
     default: {},
     onChange: (payload) => {
       window.TerminalLexicon.hydrate(payload || {});
+      window.TerminalLexicon.syncQuickInsertIndex();
+      foundry.applications.instances.get("lexicon-encyclopedia")?.render();
+      foundry.applications.instances.get("lexicon-viewer")?.render();
     }
   });
 
@@ -341,6 +915,23 @@ Hooks.once("init", () => {
       window.TerminalLexicon.patchPendingElements(document.body);
       foundry.applications.instances.get("lexicon-matrix")?.render();
     }
+  });
+
+  game.settings.register("terminal-lexicon", "cardTemplates", {
+    scope: "world",
+    config: false,
+    restricted: true,
+    type: Object,
+    default: {}
+  });
+
+  game.settings.register("terminal-lexicon", "redirectQuickInsert", {
+    name: "Open Lexicon & Codex Results in Custom Viewers (Quick Insert)",
+    hint: "Redirects Quick Insert and journal page links for Lexicon entries and Codex cards into the Lexicon Viewer or Campaign Codex instead of raw journal tabs.",
+    scope: "client",
+    config: true,
+    type: Boolean,
+    default: true
   });
 
   game.settings.register("terminal-lexicon", "disableTerminalFx", {
@@ -401,12 +992,20 @@ Hooks.once("init", () => {
     }
   });
 
-  CONFIG.TextEditor.enrichers.push({
-    pattern: /@g\[(?<key>[^\]]+)\](?:\{(?<label>[^}]+)\})?/gi,
-    enricher: (match) => {
-      return window.TerminalLexicon.createTermSpan(match.groups.key, match.groups.label);
+  CONFIG.TextEditor.enrichers.push(
+    {
+      pattern: /@g\[(?<key>[^\]]+)\](?:\{(?<label>[^}]+)\})?/gi,
+      enricher: (match) => {
+        return window.TerminalLexicon.createTermSpan(match.groups.key, match.groups.label);
+      }
+    },
+    {
+      pattern: /\[redact:(?<secret>[^\]]+)\]/gi,
+      enricher: (match) => {
+        return window.TerminalLexicon.createRedactedSpan(match.groups.secret);
+      }
     }
-  });
+  );
 });
 
 Hooks.once("ready", () => {
@@ -428,6 +1027,7 @@ Hooks.once("ready", () => {
 
   if (game.user.isGM) {
     GlossaryDB.migrateLegacyTermsIfNeeded()
+      .then(() => window.TerminalLexicon.syncArchivePageOwnership())
       .then(() => GlossaryDB.getSanitizedPayload())
       .then((truePayload) => {
         window.TerminalLexicon.hydrate(truePayload);
@@ -438,11 +1038,25 @@ Hooks.once("ready", () => {
   TooltipManager.init();
   LexAutocomplete.init();
   window.TerminalLexicon.startDOMObserver();
+  window.TerminalLexicon.initRedactionClickHandler();
+  window.TerminalLexicon.initQuickInsertBridge();
+
+  // Native Socket Listener: GM "Show to Players" Push-to-Table
+  game.socket.on("module.terminal-lexicon", (data) => {
+    if (!data || data.action !== "pushDossier" || !data.termKey) return;
+    const entry = window.TerminalLexicon.lookup(data.termKey);
+    if (!entry) return;
+    if (entry.encrypted && !game.user.isGM) return;
+
+    LexiconViewerApp.open(entry.key, null, { playDecrypt: true });
+  });
 });
 
 Hooks.on("renderChatMessageHTML", async (message, html) => {
   const content = html.querySelector(".message-content");
-  if (!content || !content.innerHTML.includes("@g[")) return;
+  if (!content) return;
+  const lower = content.innerHTML.toLowerCase();
+  if (!lower.includes("@g[") && !lower.includes("[redact:")) return;
 
   const TextEditorImpl = foundry.applications.ux.TextEditor.implementation;
   content.innerHTML = await TextEditorImpl.enrichHTML(content.innerHTML, { async: true });
@@ -458,14 +1072,17 @@ Hooks.on("renderJournalDirectory", (app, html) => {
   buttonGroup.style.display = "flex";
   buttonGroup.style.gap = "4px";
 
+  const lexButton = document.createElement("button");
+  lexButton.type = "button";
+  lexButton.classList.add("lex-matrix-launch-btn");
   if (game.user.isGM) {
-    const lexButton = document.createElement("button");
-    lexButton.type = "button";
-    lexButton.classList.add("lex-matrix-launch-btn");
     lexButton.innerHTML = '<i class="fa-solid fa-terminal"></i> Lexicon (L)';
     lexButton.addEventListener("click", () => LexiconMatrixApp.open());
-    buttonGroup.appendChild(lexButton);
+  } else {
+    lexButton.innerHTML = '<i class="fa-solid fa-book-atlas"></i> Lexicon (L)';
+    lexButton.addEventListener("click", () => LexiconEncyclopediaApp.open());
   }
+  buttonGroup.appendChild(lexButton);
 
   const codexButton = document.createElement("button");
   codexButton.type = "button";

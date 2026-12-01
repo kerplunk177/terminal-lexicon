@@ -415,7 +415,8 @@ export class CodexDB {
         ownerUserId: b.ownerUserId || null,
         isCorkboard: Boolean(b.isCorkboard),
         stageWidth: b.stageWidth || 2400,
-        stageHeight: b.stageHeight || 1600
+        stageHeight: b.stageHeight || 1600,
+        zones: Array.isArray(b.zones) ? b.zones : []
       };
 
       if (vis === "party") {
@@ -459,6 +460,18 @@ export class CodexDB {
         await myJournal.setFlag(this.FLAG_SCOPE, "boards", myList);
       }
     }
+  }
+
+  /**
+   * Persists the Section Zones array for a single board.
+   */
+  static async saveBoardZones(boardId, zones) {
+    if (!boardId || boardId === "all") return;
+    const allBoards = foundry.utils.deepClone(await this.getBoards());
+    const target = allBoards.find((b) => b.id === boardId);
+    if (!target) return;
+    target.zones = Array.isArray(zones) ? zones : [];
+    await this.saveBoards(allBoards);
   }
 
   /**

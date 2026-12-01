@@ -1,6 +1,7 @@
 import { CodexDB } from "../codex-db.js";
 import { GlossaryDB } from "../db.js";
 import { CodexEditorApp } from "./codex-editor.js";
+import { CodexMinimap } from "../ui/codex-minimap.js";
 import { GM_SCREEN_PRESETS, CODEX_BOARD_TEMPLATES, LEXICON_ICON_LIBRARY } from "../config.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
@@ -38,6 +39,7 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
     super(options);
     const savedBoard = game.user?.getFlag("terminal-lexicon", "lastBoard");
     const savedDrawer = game.user?.getFlag("terminal-lexicon", "drawerOpen");
+    const savedMinimap = game.user?.getFlag("terminal-lexicon", "minimapOpen");
     this.activeBoard = savedBoard || (game.user?.isGM ? "session-prep" : "party-board");
     this.searchQuery = "";
     this.typeFilter = "all";
@@ -46,8 +48,12 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
     this.topZ = 10;
     this.zoomScale = 1.0;
     this.drawerOpen = savedDrawer !== undefined ? Boolean(savedDrawer) : true;
+    this.minimapOpen = savedMinimap !== undefined ? Boolean(savedMinimap) : false;
     this.linkingFromKey = null;
     this.selectedKeys = new Set();
+    this.undoStack = [];
+    this.redoStack = [];
+    this._boundHistoryKeyDown = null;
     this._threadMetaCache = new Map();
     this._activeBoardIsCorkboard = false;
     this._isInteracting = false;
@@ -69,6 +75,10 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
     },
     actions: {
       toggleDrawer: CampaignCodexApp.prototype._onToggleDrawer,
+      toggleMinimap: CampaignCodexApp.prototype._onToggleMinimap,
+      createZone: CampaignCodexApp.prototype._onCreateZone,
+      editZone: CampaignCodexApp.prototype._onEditZone,
+      deleteZone: CampaignCodexApp.prototype._onDeleteZone,
       switchBoard: CampaignCodexApp.prototype._onSwitchBoard,
       createBoard: CampaignCodexApp.prototype._onCreateBoard,
       deleteBoard: CampaignCodexApp.prototype._onDeleteBoard,
@@ -100,6 +110,9 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
       editEntity: CampaignCodexApp.prototype._onEditEntity,
       toggleCollapse: CampaignCodexApp.prototype._onToggleCollapse,
       toggleCardHidden: CampaignCodexApp.prototype._onToggleCardHidden,
+      toggleCardLock: CampaignCodexApp.prototype._onToggleCardLock,
+      undoAction: CampaignCodexApp.prototype._onUndoAction,
+      redoAction: CampaignCodexApp.prototype._onRedoAction,
       removeCard: CampaignCodexApp.prototype._onRemoveCard,
       broadcastCard: CampaignCodexApp.prototype._onBroadcastCard,
       execCardMacro: CampaignCodexApp.prototype._onExecCardMacro,
@@ -176,6 +189,10 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
   async close(options) {
     clearTimeout(this._posSaveTimer);
     clearTimeout(this._camSaveTimer);
+    if (this._boundHistoryKeyDown) {
+      window.removeEventListener("keydown", this._boundHistoryKeyDown, true);
+      this._boundHistoryKeyDown = null;
+    }
     if (this.position && game.user) {
       await game.user.setFlag("terminal-lexicon", "codexWindowPos", {
         width: this.position.width,
@@ -525,6 +542,28 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
     let stageWidth = activeBoardObj?.stageWidth || 2400;
     let stageHeight = activeBoardObj?.stageHeight || 1600;
 
+    const rawZones =
+      this.activeBoard !== "all" && Array.isArray(activeBoardObj?.zones)
+        ? activeBoardObj.zones
+        : [];
+    const zones = rawZones.map((z) => {
+      const zx = Number.isFinite(z.x) ? z.x : 40;
+      const zy = Number.isFinite(z.y) ? z.y : 40;
+      const zw = Math.max(240, Number.isFinite(z.width) ? z.width : 540);
+      const zh = Math.max(180, Number.isFinite(z.height) ? z.height : 400);
+      if (zx + zw + 120 > stageWidth) stageWidth = zx + zw + 300;
+      if (zy + zh + 120 > stageHeight) stageHeight = zy + zh + 300;
+      return {
+        id: z.id,
+        title: z.title || "Section Zone",
+        color: z.color || "#00d2ff",
+        x: zx,
+        y: zy,
+        width: zw,
+        height: zh
+      };
+    });
+
     // Calendar state
     const rawCalendar = await CodexDB.getCalendar();
     const calendarState = {
@@ -681,6 +720,7 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
         fontScale,
         z,
         isSelected: this.selectedKeys.has(key),
+        locked: Boolean(entity.locked),
         collapsed: Boolean(entity.collapsed),
         imageUrl: entity.imageUrl || "",
         hideImage,
@@ -765,7 +805,13 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
       rulePresets,
       zoomPercent: Math.round(this.zoomScale * 100),
       zoomScale: this.zoomScale,
-      currentThemeLabel: themeLabels[currentTheme] || "CRT Terminal"
+      currentThemeLabel: themeLabels[currentTheme] || "CRT Terminal",
+      zones,
+      minimapOpen: this.minimapOpen,
+      canUndo: this.undoStack.length > 0,
+      canRedo: this.redoStack.length > 0,
+      undoLabel: this.undoStack[this.undoStack.length - 1]?.label || "",
+      redoLabel: this.redoStack[this.redoStack.length - 1]?.label || ""
     };
   }
 
@@ -931,6 +977,146 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
     this.render();
   }
 
+  _pushUndo(entry) {
+    this.undoStack.push(entry);
+    if (this.undoStack.length > 25) this.undoStack.shift();
+    this.redoStack = [];
+    this._syncHistoryButtons();
+  }
+
+  _syncHistoryButtons() {
+    if (!this.element) return;
+    const undoBtn = this.element.querySelector('[data-action="undoAction"]');
+    const redoBtn = this.element.querySelector('[data-action="redoAction"]');
+
+    if (undoBtn) {
+      const topUndo = this.undoStack[this.undoStack.length - 1];
+      undoBtn.disabled = !topUndo;
+      undoBtn.title = topUndo ? `Undo: ${topUndo.label} (Ctrl+Z)` : "Nothing to Undo (Ctrl+Z)";
+    }
+    if (redoBtn) {
+      const topRedo = this.redoStack[this.redoStack.length - 1];
+      redoBtn.disabled = !topRedo;
+      redoBtn.title = topRedo ? `Redo: ${topRedo.label} (Ctrl+Y)` : "Nothing to Redo (Ctrl+Y)";
+    }
+  }
+
+  _ensureHistoryShortcuts() {
+    if (this._boundHistoryKeyDown) return;
+    this._boundHistoryKeyDown = (e) => {
+      if (!this.rendered || !this.element) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+
+      const active = document.activeElement;
+      if (
+        active &&
+        (active.tagName === "INPUT" ||
+          active.tagName === "TEXTAREA" ||
+          active.isContentEditable ||
+          active.closest?.('[contenteditable="true"]'))
+      ) {
+        return;
+      }
+
+      const inCodex = this.element.contains(active) || this.element.matches(":hover");
+      if (!inCodex) return;
+
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        if (this.undoStack.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          this._onUndoAction();
+        }
+      } else if (key === "y" || (key === "z" && e.shiftKey)) {
+        if (this.redoStack.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          this._onRedoAction();
+        }
+      }
+    };
+    window.addEventListener("keydown", this._boundHistoryKeyDown, true);
+  }
+
+  async _onUndoAction(event, target) {
+    event?.stopPropagation();
+    const entry = this.undoStack.pop();
+    if (!entry) return;
+
+    this.redoStack.push(entry);
+
+    if (entry.type === "layout" && entry.before) {
+      await CodexDB.batchUpdateQuickProps(entry.before);
+    } else if (entry.type === "delete" && entry.entity) {
+      await CodexDB.saveEntity(entry.entity.key, foundry.utils.deepClone(entry.entity));
+    } else if (entry.type === "zone") {
+      if (entry.zonesBefore && entry.board) {
+        await CodexDB.saveBoardZones(entry.board, foundry.utils.deepClone(entry.zonesBefore));
+      }
+      if (entry.cardsBefore && Object.keys(entry.cardsBefore).length) {
+        await CodexDB.batchUpdateQuickProps(entry.cardsBefore);
+      }
+    }
+
+    if (entry.board && this.activeBoard !== "all" && this.activeBoard !== entry.board) {
+      this.activeBoard = entry.board;
+      await game.user?.setFlag("terminal-lexicon", "lastBoard", entry.board);
+    }
+
+    ui.notifications.info(`Undid: ${entry.label}`);
+    this.render();
+  }
+
+  async _onRedoAction(event, target) {
+    event?.stopPropagation();
+    const entry = this.redoStack.pop();
+    if (!entry) return;
+
+    this.undoStack.push(entry);
+
+    if (entry.type === "layout" && entry.after) {
+      await CodexDB.batchUpdateQuickProps(entry.after);
+    } else if (entry.type === "delete" && entry.entity) {
+      await CodexDB.deleteEntity(entry.entity.key);
+    } else if (entry.type === "zone") {
+      if (entry.zonesAfter && entry.board) {
+        await CodexDB.saveBoardZones(entry.board, foundry.utils.deepClone(entry.zonesAfter));
+      }
+      if (entry.cardsAfter && Object.keys(entry.cardsAfter).length) {
+        await CodexDB.batchUpdateQuickProps(entry.cardsAfter);
+      }
+    }
+
+    if (entry.board && this.activeBoard !== "all" && this.activeBoard !== entry.board) {
+      this.activeBoard = entry.board;
+      await game.user?.setFlag("terminal-lexicon", "lastBoard", entry.board);
+    }
+
+    ui.notifications.info(`Redid: ${entry.label}`);
+    this.render();
+  }
+
+  async _onToggleCardLock(event, target) {
+    event?.stopPropagation();
+    const card = target.closest("[data-entity-key]");
+    if (!card) return;
+    const key = card.dataset.entityKey;
+
+    const all = await CodexDB.getAllEntities();
+    const entity = all[key];
+    if (!entity) return;
+
+    const nextLocked = !entity.locked;
+    if (nextLocked) this.selectedKeys.delete(key);
+
+    await CodexDB.updateEntityQuickProps(key, { locked: nextLocked });
+    ui.notifications.info(
+      nextLocked ? `Locked "${entity.name}" in place.` : `Unlocked "${entity.name}".`
+    );
+    this.render();
+  }
+
   /**
    * Toggles the currently active board between Private (Owner + GM) and Shared with Party.
    */
@@ -965,7 +1151,11 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
     this._bindContextMenu(html);
     this._bindBoardTabContextMenu(html);
     this._bindQuickCheckCards(html);
+    this._bindZones(html);
     this._drawThreads(html);
+    CodexMinimap.mount(this, html);
+    this._ensureHistoryShortcuts();
+    this._syncHistoryButtons();
 
     // Auto-save Calendar Date / Weather fields
     html.querySelectorAll(".codex-cal-date-input, .codex-cal-weather-input").forEach((inp) => {
@@ -1124,6 +1314,8 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
         }
       }
     }
+
+    CodexMinimap.refresh(this, html);
   }
 
   /**
@@ -2277,6 +2469,475 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
     if (toggleBtn) toggleBtn.classList.toggle("active", this.drawerOpen);
   }
 
+  _onToggleMinimap(event, target) {
+    event?.stopPropagation();
+    this.minimapOpen = !this.minimapOpen;
+    game.user?.setFlag("terminal-lexicon", "minimapOpen", this.minimapOpen);
+    const shell = this.element?.querySelector(".codex-minimap-shell");
+    const btn = this.element?.querySelector(".codex-minimap-toggle-btn");
+    if (shell) shell.classList.toggle("is-hidden", !this.minimapOpen);
+    if (btn) btn.classList.toggle("active", this.minimapOpen);
+    if (this.minimapOpen) {
+      requestAnimationFrame(() => CodexMinimap.refresh(this, this.element));
+    }
+  }
+
+  async _onCreateZone(event, target) {
+    event?.stopPropagation();
+    if (this.activeBoard === "all") {
+      return ui.notifications.warn("Switch to a specific board to add a Section Zone.");
+    }
+    const canvas = this.element?.querySelector(".codex-pinboard-canvas");
+    const x = canvas ? Math.max(24, Math.round(canvas.scrollLeft / this.zoomScale + 60)) : 60;
+    const y = canvas ? Math.max(24, Math.round(canvas.scrollTop / this.zoomScale + 60)) : 60;
+    await this._openZoneDialog(null, x, y);
+  }
+
+  async _onEditZone(event, target) {
+    event?.stopPropagation();
+    const zoneId = target.dataset.zoneId || target.closest(".codex-zone")?.dataset.zoneId;
+    if (!zoneId || this.activeBoard === "all") return;
+
+    const boards = await CodexDB.getBoards();
+    const board = boards.find((b) => b.id === this.activeBoard);
+    const existing = (board?.zones || []).find((z) => z.id === zoneId);
+    if (existing) await this._openZoneDialog(existing);
+  }
+
+  async _onDeleteZone(event, target) {
+    event?.stopPropagation();
+    const zoneId = target.dataset.zoneId || target.closest(".codex-zone")?.dataset.zoneId;
+    if (!zoneId || this.activeBoard === "all") return;
+
+    const boards = await CodexDB.getBoards();
+    const board = boards.find((b) => b.id === this.activeBoard);
+    const zonesBefore = foundry.utils.deepClone(board?.zones || []);
+    const victim = zonesBefore.find((z) => z.id === zoneId);
+    if (!victim) return;
+
+    const zonesAfter = zonesBefore.filter((z) => z.id !== zoneId);
+    this._pushUndo({
+      type: "zone",
+      board: this.activeBoard,
+      label: `Delete Zone "${victim.title}"`,
+      zonesBefore,
+      zonesAfter
+    });
+
+    await CodexDB.saveBoardZones(this.activeBoard, zonesAfter);
+    ui.notifications.info(`Removed zone "${victim.title}" (cards inside remain intact).`);
+    this.render();
+  }
+
+  async _openZoneDialog(existingZone = null, defaultX = 60, defaultY = 60) {
+    if (this.activeBoard === "all") return;
+    const isEdit = Boolean(existingZone);
+    const startColor = existingZone?.color || "#00d2ff";
+
+    const swatchOptions = CampaignCodexApp.SWATCH_PALETTE.filter((s) => s.color)
+      .map(
+        (s) =>
+          `<option value="${s.color}" ${s.color.toLowerCase() === startColor.toLowerCase() ? "selected" : ""}>${s.label}</option>`
+      )
+      .join("");
+
+    const result = await DialogV2.prompt({
+      window: { title: isEdit ? `Edit Zone: ${existingZone.title}` : "Create Section Zone" },
+      content: `
+        <div class="lex-form-group">
+          <label>Zone Title</label>
+          <input type="text" name="zTitle" value="${existingZone?.title || ""}" placeholder="e.g. Act I: Docks / Primary Suspects / Loot" autofocus required />
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; margin-top: 8px;">
+          <div class="lex-form-group" style="margin: 0;">
+            <label>Preset Accent Color</label>
+            <select name="zPreset">${swatchOptions}</select>
+          </div>
+          <div class="lex-form-group" style="margin: 0;">
+            <label>Custom Hex</label>
+            <input type="color" name="zCustom" value="${startColor}" style="width: 44px; height: 31px; padding: 2px; cursor: pointer;" />
+          </div>
+        </div>
+      `,
+      ok: {
+        label: isEdit ? "Save Zone" : "Create Zone",
+        callback: (ev, btn) => {
+          const preset = btn.form.elements.zPreset.value;
+          const custom = btn.form.elements.zCustom.value;
+          const finalColor = custom.toLowerCase() !== startColor.toLowerCase() ? custom : preset;
+          return {
+            title: btn.form.elements.zTitle.value.trim(),
+            color: finalColor
+          };
+        }
+      },
+      rejectClose: false
+    });
+
+    if (!result || !result.title) return;
+
+    const boards = await CodexDB.getBoards();
+    const board = boards.find((b) => b.id === this.activeBoard);
+    if (!board) return;
+
+    const zonesBefore = foundry.utils.deepClone(board.zones || []);
+    const zonesAfter = foundry.utils.deepClone(zonesBefore);
+
+    if (isEdit) {
+      const target = zonesAfter.find((z) => z.id === existingZone.id);
+      if (target) {
+        target.title = result.title;
+        target.color = result.color;
+      }
+    } else {
+      zonesAfter.push({
+        id: `zone_${Date.now().toString(36)}`,
+        title: result.title,
+        color: result.color,
+        x: defaultX,
+        y: defaultY,
+        width: 560,
+        height: 420
+      });
+    }
+
+    this._pushUndo({
+      type: "zone",
+      board: this.activeBoard,
+      label: isEdit ? `Edit Zone "${result.title}"` : `Add Zone "${result.title}"`,
+      zonesBefore,
+      zonesAfter
+    });
+
+    await CodexDB.saveBoardZones(this.activeBoard, zonesAfter);
+    this.render();
+  }
+
+  /**
+   * Binds Miro-style dragging (sweeping all unlocked cards centered inside the zone)
+   * and bottom-right corner resizing for Section Zones.
+   */
+  _bindZones(html) {
+    html.querySelectorAll(".codex-zone").forEach((zoneEl) => {
+      const zoneId = zoneEl.dataset.zoneId;
+      const header = zoneEl.querySelector(".codex-zone-header");
+      const resizeHandle = zoneEl.querySelector(".codex-zone-resize");
+
+      header?.addEventListener("dblclick", (e) => {
+        if (e.target.closest("button")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this._onEditZone(e, { dataset: { zoneId } });
+      });
+
+      header?.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || e.target.closest("button")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        header.setPointerCapture(e.pointerId);
+        this._isInteracting = true;
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const origLeft = parseInt(zoneEl.style.left, 10) || 0;
+        const origTop = parseInt(zoneEl.style.top, 10) || 0;
+        const zoneW = zoneEl.offsetWidth || parseInt(zoneEl.style.width, 10) || 540;
+        const zoneH = zoneEl.offsetHeight || parseInt(zoneEl.style.height, 10) || 400;
+        const zoneTitle = zoneEl.querySelector(".codex-zone-title")?.textContent?.trim() || "Zone";
+        const sweepCards = !e.altKey;
+
+        // Capture every visible, unlocked card whose center sits inside this zone
+        const containedCards = [];
+        if (sweepCards) {
+          html.querySelectorAll(".codex-pin-card").forEach((cardEl) => {
+            if (cardEl.style.display === "none" || cardEl.dataset.locked === "true") return;
+            const cx = (parseInt(cardEl.style.left, 10) || 0) + (cardEl.offsetWidth || 350) / 2;
+            const cy = (parseInt(cardEl.style.top, 10) || 0) + (cardEl.offsetHeight || 160) / 2;
+            if (cx >= origLeft && cx <= origLeft + zoneW && cy >= origTop && cy <= origTop + zoneH) {
+              containedCards.push({
+                key: cardEl.dataset.entityKey,
+                el: cardEl,
+                origLeft: parseInt(cardEl.style.left, 10) || 0,
+                origTop: parseInt(cardEl.style.top, 10) || 0
+              });
+            }
+          });
+        }
+
+        zoneEl.classList.add("is-dragging");
+        let moved = false;
+
+        const onMove = (moveEv) => {
+          const dx = (moveEv.clientX - startX) / this.zoomScale;
+          const dy = (moveEv.clientY - startY) / this.zoomScale;
+          if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+
+          const nextZoneX = Math.max(8, Math.round(origLeft + dx));
+          const nextZoneY = Math.max(8, Math.round(origTop + dy));
+          const clampedDx = nextZoneX - origLeft;
+          const clampedDy = nextZoneY - origTop;
+
+          zoneEl.style.left = `${nextZoneX}px`;
+          zoneEl.style.top = `${nextZoneY}px`;
+
+          for (const item of containedCards) {
+            item.el.style.left = `${Math.max(8, item.origLeft + clampedDx)}px`;
+            item.el.style.top = `${Math.max(8, item.origTop + clampedDy)}px`;
+          }
+
+          this._drawThreads(html);
+        };
+
+        const onUp = async (upEv) => {
+          this._isInteracting = false;
+          zoneEl.classList.remove("is-dragging");
+          header.releasePointerCapture(upEv.pointerId);
+          header.removeEventListener("pointermove", onMove);
+          header.removeEventListener("pointerup", onUp);
+
+          if (!moved) return;
+
+          const finalLeft = parseInt(zoneEl.style.left, 10) || origLeft;
+          const finalTop = parseInt(zoneEl.style.top, 10) || origTop;
+
+          const boards = await CodexDB.getBoards();
+          const board = boards.find((b) => b.id === this.activeBoard);
+          if (!board) return;
+
+          const zonesBefore = foundry.utils.deepClone(board.zones || []);
+          const zBefore = zonesBefore.find((z) => z.id === zoneId);
+          if (zBefore) {
+            zBefore.x = origLeft;
+            zBefore.y = origTop;
+          }
+
+          const zonesAfter = foundry.utils.deepClone(zonesBefore);
+          const zAfter = zonesAfter.find((z) => z.id === zoneId);
+          if (zAfter) {
+            zAfter.x = finalLeft;
+            zAfter.y = finalTop;
+          }
+
+          const cardsBefore = {};
+          const cardsAfter = {};
+          for (const item of containedCards) {
+            cardsBefore[item.key] = { x: item.origLeft, y: item.origTop };
+            cardsAfter[item.key] = {
+              x: parseInt(item.el.style.left, 10) || item.origLeft,
+              y: parseInt(item.el.style.top, 10) || item.origTop
+            };
+          }
+
+          this._pushUndo({
+            type: "zone",
+            board: this.activeBoard,
+            label: containedCards.length
+              ? `Move Zone "${zoneTitle}" (+${containedCards.length} Cards)`
+              : `Move Zone "${zoneTitle}"`,
+            zonesBefore,
+            zonesAfter,
+            cardsBefore,
+            cardsAfter
+          });
+
+          await CodexDB.saveBoardZones(this.activeBoard, zonesAfter);
+          if (Object.keys(cardsAfter).length) {
+            await CodexDB.batchUpdateQuickProps(cardsAfter);
+          }
+          CodexMinimap.refresh(this, html);
+        };
+
+        header.addEventListener("pointermove", onMove);
+        header.addEventListener("pointerup", onUp);
+      });
+
+      resizeHandle?.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        resizeHandle.setPointerCapture(e.pointerId);
+        this._isInteracting = true;
+
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const origW = zoneEl.offsetWidth || 540;
+        const origH = zoneEl.offsetHeight || 400;
+        const zoneTitle = zoneEl.querySelector(".codex-zone-title")?.textContent?.trim() || "Zone";
+        let resized = false;
+
+        const onMove = (moveEv) => {
+          const dx = (moveEv.clientX - startX) / this.zoomScale;
+          const dy = (moveEv.clientY - startY) / this.zoomScale;
+          if (Math.abs(dx) > 2 || Math.abs(dy) > 2) resized = true;
+
+          zoneEl.style.width = `${Math.max(240, Math.round(origW + dx))}px`;
+          zoneEl.style.height = `${Math.max(180, Math.round(origH + dy))}px`;
+          CodexMinimap.refresh(this, html);
+        };
+
+        const onUp = async (upEv) => {
+          this._isInteracting = false;
+          resizeHandle.releasePointerCapture(upEv.pointerId);
+          resizeHandle.removeEventListener("pointermove", onMove);
+          resizeHandle.removeEventListener("pointerup", onUp);
+
+          if (!resized) return;
+
+          const finalW = parseInt(zoneEl.style.width, 10) || origW;
+          const finalH = parseInt(zoneEl.style.height, 10) || origH;
+
+          const boards = await CodexDB.getBoards();
+          const board = boards.find((b) => b.id === this.activeBoard);
+          if (!board) return;
+
+          const zonesBefore = foundry.utils.deepClone(board.zones || []);
+          const zBefore = zonesBefore.find((z) => z.id === zoneId);
+          if (zBefore) {
+            zBefore.width = origW;
+            zBefore.height = origH;
+          }
+
+          const zonesAfter = foundry.utils.deepClone(zonesBefore);
+          const zAfter = zonesAfter.find((z) => z.id === zoneId);
+          if (zAfter) {
+            zAfter.width = finalW;
+            zAfter.height = finalH;
+          }
+
+          this._pushUndo({
+            type: "zone",
+            board: this.activeBoard,
+            label: `Resize Zone "${zoneTitle}"`,
+            zonesBefore,
+            zonesAfter
+          });
+
+          await CodexDB.saveBoardZones(this.activeBoard, zonesAfter);
+        };
+
+        resizeHandle.addEventListener("pointermove", onMove);
+        resizeHandle.addEventListener("pointerup", onUp);
+      });
+    });
+  }
+
+  /**
+   * GM-only: Saves a styled card's layout, colors, and body text as a reusable template.
+   */
+  async _saveCardAsTemplate(entity) {
+    if (!game.user.isGM || !entity) return;
+
+    const templateName = await DialogV2.prompt({
+      window: { title: "Save Card as Reusable Template" },
+      content: `
+        <div class="lex-form-group">
+          <label>Template Name</label>
+          <input type="text" name="tplName" value="${entity.name || ""}" placeholder="e.g. Boss Phase Tracker / Suspect Dossier" autofocus required />
+        </div>
+      `,
+      ok: {
+        label: "Save Template",
+        callback: (ev, btn) => btn.form.elements.tplName.value.trim()
+      },
+      rejectClose: false
+    });
+
+    if (!templateName) return;
+
+    const id =
+      templateName.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") ||
+      `tpl_${Date.now()}`;
+
+    const templates = foundry.utils.deepClone(
+      game.settings.get("terminal-lexicon", "cardTemplates") || {}
+    );
+
+    templates[id] = {
+      id,
+      templateName,
+      name: entity.name || templateName,
+      type: entity.type || "note",
+      width: entity.width || 350,
+      baseWidth: entity.baseWidth || entity.width || 350,
+      height: entity.height || null,
+      fontScale: entity.fontScale || 1,
+      customIcon: entity.customIcon || "",
+      customColor: entity.customColor || "",
+      bannerColor: entity.bannerColor || "",
+      tintBody: Boolean(entity.tintBody),
+      imageUrl: entity.imageUrl || "",
+      hideImage: Boolean(entity.hideImage),
+      sourceUuid: entity.sourceUuid || "",
+      sourceType: entity.sourceType || "",
+      metadata: foundry.utils.deepClone(entity.metadata || { tags: [], origin: "", allegiance: "", pillar: "" }),
+      frontmatter: foundry.utils.deepClone(entity.frontmatter || { pitch: "", hooks: [] }),
+      deepLore: entity.deepLore || ""
+    };
+
+    await game.settings.set("terminal-lexicon", "cardTemplates", templates);
+    ui.notifications.info(`Saved card template "${templateName}".`);
+  }
+
+  /**
+   * Spawns a new card from a saved template at the clicked coordinates.
+   */
+  async _spawnFromTemplate(templateId, x = 40, y = 40) {
+    const templates = game.settings.get("terminal-lexicon", "cardTemplates") || {};
+    const tpl = templates[templateId];
+    if (!tpl) return;
+
+    const targetBoard =
+      this.activeBoard === "all" ? (game.user.isGM ? "session-prep" : "party-board") : this.activeBoard;
+    const saveKey = `${tpl.id}_${Date.now().toString().slice(-4)}`.replace(/[\s\-]+/g, "_");
+
+    await CodexDB.saveEntity(saveKey, {
+      key: saveKey,
+      name: tpl.name || tpl.templateName,
+      type: tpl.type || "note",
+      board: targetBoard,
+      x,
+      y,
+      width: tpl.width || 350,
+      baseWidth: tpl.baseWidth || tpl.width || 350,
+      height: tpl.height || null,
+      fontScale: tpl.fontScale || 1,
+      z: ++this.topZ,
+      collapsed: false,
+      locked: false,
+      hidden: false,
+      customIcon: tpl.customIcon || "",
+      customColor: tpl.customColor || "",
+      bannerColor: tpl.bannerColor || "",
+      tintBody: Boolean(tpl.tintBody),
+      imageUrl: tpl.imageUrl || "",
+      hideImage: Boolean(tpl.hideImage),
+      sourceUuid: tpl.sourceUuid || "",
+      sourceType: tpl.sourceType || "",
+      links: [],
+      linkMeta: {},
+      metadata: foundry.utils.deepClone(tpl.metadata || { tags: [], origin: "", allegiance: "", pillar: "" }),
+      frontmatter: foundry.utils.deepClone(tpl.frontmatter || { pitch: "", hooks: [] }),
+      deepLore: tpl.deepLore || "",
+      exportToLexicon: false
+    });
+
+    ui.notifications.info(`Spawned "${tpl.templateName}" on board.`);
+    this.render();
+  }
+
+  async _deleteCardTemplate(templateId) {
+    if (!game.user.isGM || !templateId) return;
+    const templates = foundry.utils.deepClone(
+      game.settings.get("terminal-lexicon", "cardTemplates") || {}
+    );
+    const victim = templates[templateId];
+    if (!victim) return;
+
+    delete templates[templateId];
+    await game.settings.set("terminal-lexicon", "cardTemplates", templates);
+    ui.notifications.info(`Deleted template "${victim.templateName}".`);
+  }
+
   async _onFocusCard(event, target) {
     const key = target.dataset.entityKey;
     if (!key) return;
@@ -2561,7 +3222,10 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
         !e.target.closest(".codex-pin-card") &&
         !e.target.closest(".codex-expand-edge") &&
         !e.target.closest(".codex-thread-label-pill") &&
-        !e.target.closest(".codex-thread-hit")
+        !e.target.closest(".codex-thread-hit") &&
+        !e.target.closest(".codex-zone-header") &&
+        !e.target.closest(".codex-zone-resize") &&
+        !e.target.closest(".codex-minimap-shell")
       ) {
         if (!e.shiftKey) {
           if (this.selectedKeys.size > 0) {
@@ -2608,6 +3272,7 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
           lassoEl.style.height = `${maxY - minY}px`;
 
           cards.forEach((c) => {
+            if (c.dataset.locked === "true") return;
             const cx1 = parseInt(c.style.left, 10) || 0;
             const cy1 = parseInt(c.style.top, 10) || 0;
             const cx2 = cx1 + c.offsetWidth;
@@ -2648,6 +3313,7 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
         this.zoomScale = Math.min(1.5, Math.max(0.5, Math.round((this.zoomScale + delta) * 10) / 10));
         stage.style.transform = `scale(${this.zoomScale})`;
         if (zoomBtn) zoomBtn.textContent = `${Math.round(this.zoomScale * 100)}%`;
+        CodexMinimap.refresh(this, html);
         this._scheduleSaveCameraState();
       },
       { passive: false }
@@ -2657,7 +3323,10 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
       if (
         e.target.closest(".codex-pin-card") ||
         e.target.closest(".codex-expand-edge") ||
-        e.target.closest(".codex-thread-label-pill")
+        e.target.closest(".codex-thread-label-pill") ||
+        e.target.closest(".codex-zone-header") ||
+        e.target.closest(".codex-zone-resize") ||
+        e.target.closest(".codex-minimap-shell")
       ) {
         return;
       }
@@ -2674,6 +3343,7 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
     const stage = this.element.querySelector(".codex-pinboard-stage");
     if (stage) stage.style.transform = "scale(1)";
     target.textContent = "100%";
+    CodexMinimap.refresh(this, this.element);
     this._scheduleSaveCameraState();
   }
 
@@ -2762,6 +3432,47 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
       )
       .join("");
 
+    const savedTemplates = Object.values(
+      game.settings.get("terminal-lexicon", "cardTemplates") || {}
+    ).sort((a, b) => (a.templateName || "").localeCompare(b.templateName || ""));
+
+    const templatesSubmenuHtml = savedTemplates.length
+      ? `
+      <details class="codex-ctx-submenu" open>
+        <summary class="codex-ctx-item">
+          <i class="fa-solid fa-stamp" style="color: #a370f7;"></i>
+          <span>Spawn from Template (${savedTemplates.length})...</span>
+        </summary>
+        <div class="codex-ctx-sublist">
+          ${savedTemplates
+            .map(
+              (tpl) => `
+              <div class="codex-ctx-tpl-row">
+                <button type="button" class="codex-ctx-item" style="flex: 1;" data-ctx-action="spawnTemplate" data-tpl-id="${tpl.id}">
+                  <i class="${tpl.customIcon || "fa-solid fa-note-sticky"}" style="color: ${tpl.customColor || "#a370f7"};"></i>
+                  <span>${tpl.templateName}</span>
+                </button>
+                ${
+                  game.user.isGM
+                    ? `<button type="button" class="codex-ctx-tpl-del" data-del-tpl="${tpl.id}" title="Delete Template"><i class="fa-solid fa-trash-can"></i></button>`
+                    : ""
+                }
+              </div>`
+            )
+            .join("")}
+        </div>
+      </details>`
+      : "";
+
+    const zoneButtonHtml =
+      this.activeBoard !== "all"
+        ? `
+      <button type="button" class="codex-ctx-item" data-ctx-action="newZone">
+        <i class="fa-solid fa-vector-square" style="color: #00d2ff;"></i>
+        <span>New Section Zone Here</span>
+      </button>`
+        : "";
+
     const gmItemsHtml = game.user.isGM
       ? `
       <button type="button" class="codex-ctx-item" data-ctx-action="hiddenClue">
@@ -2823,7 +3534,9 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
         <i class="fa-solid fa-address-book" style="color: #00d2ff;"></i>
         <span>New Lore Card (NPC / Faction / Location)</span>
       </button>
+      ${zoneButtonHtml}
       ${gmItemsHtml}
+      ${templatesSubmenuHtml}
 
       <div class="codex-ctx-divider"></div>
       <div class="codex-ctx-group-title">BOARD SIZE</div>
@@ -2874,9 +3587,22 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
           await this._resizeBoardStage(0, 1000);
         } else if (action === "forge") {
           await this._forgeAndPinDocument(btn.dataset.doc, boardX, boardY);
+        } else if (action === "newZone") {
+          await this._openZoneDialog(null, boardX, boardY);
+        } else if (action === "spawnTemplate") {
+          await this._spawnFromTemplate(btn.dataset.tplId, boardX, boardY);
         } else if (action === "pinRule") {
           await this._pinRulePreset(btn.dataset.preset, boardX, boardY);
         }
+      });
+    });
+
+    menu.querySelectorAll("[data-del-tpl]").forEach((delBtn) => {
+      delBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const tplId = delBtn.dataset.delTpl;
+        await this._deleteCardTemplate(tplId);
+        delBtn.closest(".codex-ctx-tpl-row")?.remove();
       });
     });
   }
@@ -2893,6 +3619,7 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
     const isHidden = Boolean(entity.hideImage);
     const tintBody = Boolean(entity.tintBody);
     const cardIsHidden = Boolean(entity.hidden);
+    const isLocked = Boolean(entity.locked);
 
     const accentSwatchesHtml = CampaignCodexApp.SWATCH_PALETTE.map((s) => {
       const isReset = !s.color;
@@ -2975,6 +3702,19 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
       <button type="button" class="codex-ctx-item" data-card-action="duplicate">
         <i class="fa-solid fa-clone"></i>
         <span>Duplicate Card Here</span>
+      </button>
+      ${
+        game.user.isGM
+          ? `
+      <button type="button" class="codex-ctx-item" data-card-action="saveTemplate">
+        <i class="fa-solid fa-stamp" style="color: #a370f7;"></i>
+        <span>Save as Reusable Template...</span>
+      </button>`
+          : ""
+      }
+      <button type="button" class="codex-ctx-item" data-card-action="toggleLock">
+        <i class="fa-solid ${isLocked ? "fa-lock-open" : "fa-lock"}" style="color: ${isLocked ? "#2ecc71" : "#e3b341"};"></i>
+        <span>${isLocked ? "Unlock Card Position" : "Lock Card Position"}</span>
       </button>
       <button type="button" class="codex-ctx-item" data-card-action="collapse">
         <i class="fa-solid fa-compress"></i>
@@ -3122,13 +3862,26 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
             z: ++this.topZ
           });
           this.render();
+        } else if (action === "saveTemplate") {
+          await this._saveCardAsTemplate(freshEntity);
         } else if (action === "collapse") {
           await CodexDB.updateEntityQuickProps(key, { collapsed: !freshEntity.collapsed });
+          this.render();
+        } else if (action === "toggleLock") {
+          const nextLocked = !freshEntity.locked;
+          if (nextLocked) this.selectedKeys.delete(key);
+          await CodexDB.updateEntityQuickProps(key, { locked: nextLocked });
           this.render();
         } else if (action === "back") {
           await CodexDB.updateEntityQuickProps(key, { z: 1 });
           this.render();
         } else if (action === "delete") {
+          this._pushUndo({
+            type: "delete",
+            board: freshEntity.board,
+            label: `Delete "${freshEntity.name}"`,
+            entity: foundry.utils.deepClone(freshEntity)
+          });
           await CodexDB.deleteEntity(key);
           this.render();
         }
@@ -3477,6 +4230,7 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
         ) {
           return;
         }
+        if (card.dataset.locked === "true") return;
         e.preventDefault();
 
         if (e.shiftKey && !this.selectedKeys.has(key)) {
@@ -3502,16 +4256,24 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
         const groupState = activeGroupKeys
           .map((k) => {
             const el = html.querySelector(`.codex-pin-card[data-entity-key="${k}"]`);
-            if (!el) return null;
+            if (!el || el.dataset.locked === "true") return null;
             return {
               key: k,
               el,
               origLeft: parseInt(el.style.left, 10) || 0,
-              origTop: parseInt(el.style.top, 10) || 0
+              origTop: parseInt(el.style.top, 10) || 0,
+              origZ: parseInt(el.style.zIndex, 10) || this.topZ
             };
           })
           .filter(Boolean);
 
+        if (!groupState.length) {
+          this._isInteracting = false;
+          header.releasePointerCapture(e.pointerId);
+          return;
+        }
+
+        const cardTitle = card.querySelector(".pillar-name")?.textContent?.trim() || key;
         const cardDragUuid = tokenHandle?.dataset.uuid || "";
         const cardDragType = tokenHandle?.dataset.docType || "";
         let hoveredUnitFrame = null;
@@ -3561,15 +4323,24 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
           }
 
           if (moved) {
-            const batchUpdates = {};
+            const before = {};
+            const after = {};
             for (const item of groupState) {
-              batchUpdates[item.key] = {
+              before[item.key] = { x: item.origLeft, y: item.origTop, z: item.origZ };
+              after[item.key] = {
                 x: parseInt(item.el.style.left, 10) || 0,
                 y: parseInt(item.el.style.top, 10) || 0,
                 z: ++this.topZ
               };
             }
-            await CodexDB.batchUpdateQuickProps(batchUpdates);
+            this._pushUndo({
+              type: "layout",
+              board: this.activeBoard,
+              label: groupState.length > 1 ? `Move ${groupState.length} Cards` : `Move "${cardTitle}"`,
+              before,
+              after
+            });
+            await CodexDB.batchUpdateQuickProps(after);
           }
         };
 
@@ -3578,7 +4349,7 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
       });
 
       resizeHandle?.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || card.dataset.locked === "true") return;
         e.preventDefault();
         e.stopPropagation();
         resizeHandle.setPointerCapture(e.pointerId);
@@ -3588,15 +4359,21 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
         const startY = e.clientY;
         const origW = card.offsetWidth;
         const origH = card.offsetHeight;
+        const origStyleH = card.style.height ? parseInt(card.style.height, 10) : null;
         const baseW = Number(card.dataset.baseWidth) || 350;
         const origScale = parseFloat(card.style.getPropertyValue("--card-scale")) || 1;
+        const origZ = parseInt(card.style.zIndex, 10) || this.topZ;
         const baseH = Math.max(140, Math.round(origH / origScale));
+        const cardTitle = card.querySelector(".pillar-name")?.textContent?.trim() || key;
 
         let latestScale = origScale;
+        let resized = false;
 
         const onMove = (moveEvent) => {
           const dx = (moveEvent.clientX - startX) / this.zoomScale;
           const dy = (moveEvent.clientY - startY) / this.zoomScale;
+          if (Math.abs(dx) > 2 || Math.abs(dy) > 2) resized = true;
+
           const newW = Math.max(240, Math.round(origW + dx));
           const newH = Math.max(110, Math.round(origH + dy));
 
@@ -3617,14 +4394,27 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
           resizeHandle.removeEventListener("pointermove", onMove);
           resizeHandle.removeEventListener("pointerup", onUp);
 
+          if (!resized) return;
+
           const finalW = parseInt(card.style.width, 10) || origW;
           const finalH = parseInt(card.style.height, 10) || null;
-          await CodexDB.updateEntityQuickProps(key, {
-            width: finalW,
-            height: finalH,
-            fontScale: latestScale,
-            z: parseInt(card.style.zIndex, 10) || this.topZ
+          const finalZ = parseInt(card.style.zIndex, 10) || this.topZ;
+
+          const before = {
+            [key]: { width: origW, height: origStyleH, fontScale: origScale, z: origZ }
+          };
+          const after = {
+            [key]: { width: finalW, height: finalH, fontScale: latestScale, z: finalZ }
+          };
+
+          this._pushUndo({
+            type: "layout",
+            board: this.activeBoard,
+            label: `Resize "${cardTitle}"`,
+            before,
+            after
           });
+          await CodexDB.batchUpdateQuickProps(after);
         };
 
         resizeHandle.addEventListener("pointermove", onMove);
@@ -4082,27 +4872,27 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
       if (!confirmed) return;
     }
 
+    this._pushUndo({
+      type: "delete",
+      board: entity.board,
+      label: `Delete "${entity.name}"`,
+      entity: foundry.utils.deepClone(entity)
+    });
+
     await CodexDB.deleteEntity(key);
     this.render();
   }
 
-  async _onTidyBoard(event, target) {
-    const canvas = this.element.querySelector(".codex-pinboard-canvas");
-    const visibleCards = Array.from(this.element.querySelectorAll(".codex-pin-card")).filter(
-      (el) => el.style.display !== "none"
-    );
-    if (!canvas || !visibleCards.length) return;
-
-    const padX = 20;
-    const padY = 20;
-    const gap = 20;
+  /**
+   * Skyline packer that routes around obstacle rectangles (locked cards and Section Zones)
+   * when choosing the lowest available slot.
+   */
+  _packCardGroup(cardEls, { startX, startY, availWidth, gap, obstacleRects = [] }) {
     const step = 10;
+    const numBuckets = Math.max(1, Math.floor(Math.max(240, availWidth) / step));
+    const skyline = new Array(numBuckets).fill(startY);
 
-    const availWidth = Math.max(400, Math.floor(canvas.clientWidth / this.zoomScale) - padX * 2);
-    const numBuckets = Math.max(10, Math.floor(availWidth / step));
-    const skyline = new Array(numBuckets).fill(padY);
-
-    visibleCards.sort((a, b) => {
+    const sorted = [...cardEls].sort((a, b) => {
       const ay = parseInt(a.style.top, 10) || 0;
       const by = parseInt(b.style.top, 10) || 0;
       if (Math.abs(ay - by) > 60) return ay - by;
@@ -4111,10 +4901,12 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
       return ax - bx;
     });
 
-    const batchUpdates = {};
+    const placements = [];
 
-    for (const el of visibleCards) {
+    for (const el of sorted) {
       const key = el.dataset.entityKey;
+      const origX = parseInt(el.style.left, 10) || 0;
+      const origY = parseInt(el.style.top, 10) || 0;
       const cardW = el.offsetWidth || 350;
       const cardH = el.offsetHeight || 180;
 
@@ -4124,27 +4916,218 @@ export class CampaignCodexApp extends HandlebarsApplicationMixin(ApplicationV2) 
       let bestY = Infinity;
 
       for (let b = 0; b <= numBuckets - wBuckets; b++) {
-        let maxY = 0;
+        let candidateY = 0;
         for (let k = b; k < b + wBuckets; k++) {
-          if (skyline[k] > maxY) maxY = skyline[k];
+          if (skyline[k] > candidateY) candidateY = skyline[k];
         }
-        if (maxY < bestY) {
-          bestY = maxY;
+        const candidateX = startX + b * step;
+
+        let collided = true;
+        let guard = 0;
+        while (collided && guard < 25) {
+          collided = false;
+          guard++;
+          for (const obs of obstacleRects) {
+            const overlapX = candidateX < obs.x + obs.w + gap && candidateX + cardW + gap > obs.x;
+            const overlapY = candidateY < obs.y + obs.h + gap && candidateY + cardH + gap > obs.y;
+            if (overlapX && overlapY) {
+              candidateY = obs.y + obs.h + gap;
+              collided = true;
+            }
+          }
+        }
+
+        if (candidateY < bestY) {
+          bestY = candidateY;
           bestBucket = b;
         }
       }
 
-      const x = padX + bestBucket * step;
+      const x = startX + bestBucket * step;
       const y = bestY;
 
       for (let k = bestBucket; k < bestBucket + wBuckets; k++) {
-        skyline[k] = y + cardH + gap;
+        skyline[k] = Math.max(skyline[k], y + cardH + gap);
       }
 
-      batchUpdates[key] = { x, y };
+      placements.push({ key, origX, origY, x, y, w: cardW, h: cardH });
     }
 
-    await CodexDB.batchUpdateQuickProps(batchUpdates);
+    return placements;
+  }
+
+  async _onTidyBoard(event, target) {
+    const canvas = this.element.querySelector(".codex-pinboard-canvas");
+    const visibleCards = Array.from(this.element.querySelectorAll(".codex-pin-card")).filter(
+      (el) => el.style.display !== "none"
+    );
+    if (!canvas || !visibleCards.length) return;
+
+    // 1. Snapshot visible Section Zones (sorted smallest-area first so nested zones match accurately)
+    const zoneList = Array.from(this.element.querySelectorAll(".codex-zone")).map((zEl) => {
+      const x = parseInt(zEl.style.left, 10) || 0;
+      const y = parseInt(zEl.style.top, 10) || 0;
+      const w = zEl.offsetWidth || parseInt(zEl.style.width, 10) || 540;
+      const h = zEl.offsetHeight || parseInt(zEl.style.height, 10) || 400;
+      const headerH = (zEl.querySelector(".codex-zone-header")?.offsetHeight || 34) + 14;
+      return {
+        id: zEl.dataset.zoneId,
+        x,
+        y,
+        w,
+        h,
+        origW: w,
+        origH: h,
+        headerH,
+        unlocked: [],
+        lockedRects: []
+      };
+    });
+    const zonesBySmallest = [...zoneList].sort((a, b) => a.w * a.h - b.w * b.h);
+
+    // 2. Partition cards into their containing Zone vs. loose board space
+    const looseUnlocked = [];
+    const looseObstacles = [];
+    let totalUnlocked = 0;
+
+    for (const el of visibleCards) {
+      const cardX = parseInt(el.style.left, 10) || 0;
+      const cardY = parseInt(el.style.top, 10) || 0;
+      const cardW = el.offsetWidth || 350;
+      const cardH = el.offsetHeight || 180;
+      const cx = cardX + cardW / 2;
+      const cy = cardY + cardH / 2;
+      const isLocked = el.dataset.locked === "true";
+
+      const ownerZone = zonesBySmallest.find(
+        (z) => cx >= z.x && cx <= z.x + z.w && cy >= z.y && cy <= z.y + z.h
+      );
+
+      if (ownerZone) {
+        if (isLocked) {
+          ownerZone.lockedRects.push({ x: cardX, y: cardY, w: cardW, h: cardH });
+        } else {
+          ownerZone.unlocked.push(el);
+          totalUnlocked++;
+        }
+      } else {
+        if (isLocked) {
+          looseObstacles.push({ x: cardX, y: cardY, w: cardW, h: cardH });
+        } else {
+          looseUnlocked.push(el);
+          totalUnlocked++;
+        }
+      }
+    }
+
+    if (!totalUnlocked) {
+      return ui.notifications.info("All visible cards on this board are locked.");
+    }
+
+    const beforeUpdates = {};
+    const afterUpdates = {};
+    const zoneSizeDeltas = new Map();
+
+    // 3. Tidy cards inside each Section Zone first
+    const zPad = 16;
+    const zGap = 16;
+
+    for (const z of zoneList) {
+      if (z.unlocked.length) {
+        const widestCard = Math.max(...z.unlocked.map((c) => c.offsetWidth || 350));
+        const innerW = Math.max(z.w - zPad * 2, widestCard);
+
+        const placements = this._packCardGroup(z.unlocked, {
+          startX: z.x + zPad,
+          startY: z.y + z.headerH,
+          availWidth: innerW,
+          gap: zGap,
+          obstacleRects: z.lockedRects
+        });
+
+        let maxRight = z.x + z.w;
+        let maxBottom = z.y + z.h;
+
+        for (const p of placements) {
+          beforeUpdates[p.key] = { x: p.origX, y: p.origY };
+          afterUpdates[p.key] = { x: p.x, y: p.y };
+          if (p.x + p.w + zPad > maxRight) maxRight = p.x + p.w + zPad;
+          if (p.y + p.h + zPad > maxBottom) maxBottom = p.y + p.h + zPad;
+        }
+
+        const nextW = Math.max(z.w, Math.round(maxRight - z.x));
+        const nextH = Math.max(z.h, Math.round(maxBottom - z.y));
+        if (nextW !== z.origW || nextH !== z.origH) {
+          z.w = nextW;
+          z.h = nextH;
+          zoneSizeDeltas.set(z.id, { width: nextW, height: nextH });
+        }
+      }
+
+      // Register every zone's final footprint as a solid obstacle for loose cards
+      looseObstacles.push({ x: z.x, y: z.y, w: z.w, h: z.h });
+    }
+
+    // 4. Tidy loose cards outside all Zones while flowing around Zones and locked cards
+    if (looseUnlocked.length) {
+      const padX = 20;
+      const padY = 20;
+      const gap = 20;
+      const availWidth = Math.max(400, Math.floor(canvas.clientWidth / this.zoomScale) - padX * 2);
+
+      const loosePlacements = this._packCardGroup(looseUnlocked, {
+        startX: padX,
+        startY: padY,
+        availWidth,
+        gap,
+        obstacleRects: looseObstacles
+      });
+
+      for (const p of loosePlacements) {
+        beforeUpdates[p.key] = { x: p.origX, y: p.origY };
+        afterUpdates[p.key] = { x: p.x, y: p.y };
+      }
+    }
+
+    // 5. Commit cards + any auto-expanded zones as one atomic Undo entry
+    if (zoneSizeDeltas.size > 0 && this.activeBoard !== "all") {
+      const boards = await CodexDB.getBoards();
+      const board = boards.find((b) => b.id === this.activeBoard);
+      const zonesBefore = foundry.utils.deepClone(board?.zones || []);
+      const zonesAfter = foundry.utils.deepClone(zonesBefore);
+
+      for (const zObj of zonesAfter) {
+        const delta = zoneSizeDeltas.get(zObj.id);
+        if (delta) {
+          zObj.width = delta.width;
+          zObj.height = delta.height;
+        }
+      }
+
+      this._pushUndo({
+        type: "zone",
+        board: this.activeBoard,
+        label: "Tidy Board",
+        zonesBefore,
+        zonesAfter,
+        cardsBefore: beforeUpdates,
+        cardsAfter: afterUpdates
+      });
+
+      await CodexDB.saveBoardZones(this.activeBoard, zonesAfter);
+    } else {
+      this._pushUndo({
+        type: "layout",
+        board: this.activeBoard,
+        label: "Tidy Board",
+        before: beforeUpdates,
+        after: afterUpdates
+      });
+    }
+
+    if (Object.keys(afterUpdates).length) {
+      await CodexDB.batchUpdateQuickProps(afterUpdates);
+    }
     this.render();
   }
 

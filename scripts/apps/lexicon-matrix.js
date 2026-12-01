@@ -425,7 +425,7 @@ export class LexiconMatrixApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
     html.querySelector(".lex-open-journal-btn")?.addEventListener("click", async () => {
       const archive = await GlossaryDB.getArchiveJournal();
-      if (archive) archive.sheet.render(true);
+      if (archive) window.TerminalLexicon.openNativeJournal(archive);
     });
 
     html.querySelector(".lex-export-btn")?.addEventListener("click", async () => {

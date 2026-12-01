@@ -1573,9 +1573,6 @@ body.lex-theme-fantasy .codex-thread-line {
   width: auto !important;
   margin: 0;
 }
-/* =========================================================
-   COLLAPSIBLE SIDEBAR FIX, CLOCKS, PARTY RADAR & INLINE EDIT
-   ========================================================= */
    .codex-left-drawer {
     width: 235px;
     min-width: 235px;
@@ -1992,7 +1989,6 @@ body.lex-theme-fantasy .codex-thread-line {
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
 }
 
-/* Fix Dynamic Ring Token Padding & Name Truncation */
 .codex-uf-portrait-wrap {
   position: relative;
   width: calc(52px * var(--card-scale, 1));
@@ -2923,3 +2919,444 @@ body.lex-theme-fantasy .codex-thread-line {
     overflow-y: auto;
     overflow-x: hidden;
   }
+  /* =========================================================
+   UNDO / REDO TOOLBAR & PER-CARD POSITION LOCKS
+   ========================================================= */
+.codex-history-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.codex-pin-card.is-locked .codex-pin-header {
+  cursor: default !important;
+}
+
+.codex-ctrl-btn.is-card-locked-btn {
+  color: #e3b341 !important;
+  border-color: rgba(227, 179, 65, 0.55) !important;
+  background: rgba(227, 179, 65, 0.14) !important;
+}
+/* =========================================================
+   PASS 2: PLAYER ENCYCLOPEDIA, BACKLINKS, REDACTIONS & PUSH
+   ========================================================= */
+
+/* Scroll Clamping for Player Encyclopedia (matches #lexicon-matrix) */
+#lexicon-encyclopedia .window-content {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+#lexicon-encyclopedia .lex-matrix-shell {
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+
+#lexicon-encyclopedia .lex-rail,
+#lexicon-encyclopedia .lex-directory,
+#lexicon-encyclopedia .lex-editor-pane {
+  min-height: 0;
+  max-height: 100%;
+}
+
+#lexicon-encyclopedia .lex-rail,
+#lexicon-encyclopedia .lex-editor-pane {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+#lexicon-encyclopedia .lex-directory {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#lexicon-encyclopedia .lex-dir-header,
+#lexicon-encyclopedia .lex-search-bar {
+  flex-shrink: 0;
+}
+
+#lexicon-encyclopedia .lex-term-list {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+#lexicon-encyclopedia .lex-term-row {
+  flex-shrink: 0;
+}
+
+.lex-encyc-tag-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 4px 10px 4px;
+}
+
+.lex-encyc-tag-filter {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--lex-border);
+  color: var(--lex-text-muted);
+  font-size: 0.72em;
+  padding: 2px 7px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.lex-encyc-tag-filter:hover,
+.lex-encyc-tag-filter.active {
+  background: var(--lex-accent-soft);
+  border-color: var(--lex-accent);
+  color: var(--lex-accent);
+  font-weight: 700;
+}
+
+/* Automatic Backlinks ("Referenced In...") */
+.lex-backlinks-section {
+  margin-top: 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--lex-border);
+}
+
+.lex-backlinks-header {
+  font-family: var(--lex-font-header);
+  font-size: 0.74em;
+  letter-spacing: 0.08em;
+  color: var(--lex-text-muted);
+  cursor: pointer;
+  user-select: none;
+  margin-bottom: 8px;
+  list-style: none;
+}
+
+.lex-backlinks-header:hover {
+  color: var(--lex-accent);
+}
+
+.lex-backlinks-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lex-backlink-item {
+  background: var(--lex-panel-bg);
+  border: 1px solid var(--lex-border);
+  color: var(--lex-text-primary);
+  font-family: inherit;
+  font-size: 0.78em;
+  padding: 4px 9px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.lex-backlink-item:hover {
+  border-color: var(--lex-accent);
+  background: var(--lex-accent-soft);
+  color: var(--lex-text-bright);
+}
+
+.lex-backlink-badge {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.8em;
+  color: var(--lex-text-muted);
+  background: rgba(255, 255, 255, 0.05);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+/* Inline [redact:...] Spans */
+.lex-redacted.is-player {
+  display: inline-block;
+  background: #05070a;
+  color: #05070a;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 2px;
+  padding: 0 3px;
+  letter-spacing: -0.04em;
+  user-select: none;
+  cursor: not-allowed;
+  line-height: 1.15;
+}
+
+.lex-redacted.is-gm {
+  background: rgba(255, 51, 68, 0.16);
+  color: #ff8a95;
+  border-bottom: 1.5px dashed #ff3344;
+  border-radius: 2px;
+  padding: 0 4px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.lex-redacted.is-gm:hover {
+  background: rgba(46, 204, 113, 0.22);
+  color: #2ecc71;
+  border-bottom-color: #2ecc71;
+}
+
+/* Push-to-Table Button & Incoming Reveal Pulse */
+.lex-push-table-btn {
+  color: var(--lex-accent) !important;
+  border-color: var(--lex-accent) !important;
+}
+
+.lex-push-table-btn:hover {
+  background: var(--lex-accent) !important;
+  color: #000 !important;
+}
+
+@keyframes lexPushPulse {
+  0% {
+    box-shadow: inset 0 0 32px var(--lex-accent-soft), 0 0 28px var(--lex-accent);
+  }
+  100% {
+    box-shadow: none;
+  }
+}
+
+.lex-pushed-reveal {
+  animation: lexPushPulse 0.9s ease-out;
+}
+/* =========================================================
+   PASS 3: SECTION ZONES, CORNER MINIMAP & CARD TEMPLATES
+   ========================================================= */
+   .codex-workspace-body {
+    position: relative;
+  }
+  
+  .codex-pinboard-stage {
+    isolation: isolate;
+  }
+  
+  /* Miro-Style Section Zones */
+  .codex-zone {
+    position: absolute;
+    z-index: 0;
+    pointer-events: none;
+    border: 1.5px dashed color-mix(in srgb, var(--zone-color, #00d2ff) 62%, transparent);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--zone-color, #00d2ff) 7%, transparent);
+    box-sizing: border-box;
+    transition: box-shadow 0.14s ease, border-color 0.14s ease;
+  }
+  
+  .codex-zone.is-dragging {
+    border-style: solid;
+    border-color: var(--zone-color, #00d2ff);
+    box-shadow: 0 0 24px color-mix(in srgb, var(--zone-color, #00d2ff) 32%, transparent);
+  }
+  
+  .codex-zone-header {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 10px;
+    background: color-mix(in srgb, var(--zone-color, #00d2ff) 18%, rgba(11, 14, 20, 0.85));
+    border-bottom: 1px solid color-mix(in srgb, var(--zone-color, #00d2ff) 45%, transparent);
+    border-radius: 5px 5px 0 0;
+    cursor: grab;
+    user-select: none;
+  }
+  
+  .codex-zone.is-dragging .codex-zone-header {
+    cursor: grabbing;
+  }
+  
+  .codex-zone-title {
+    font-family: var(--lex-font-header);
+    font-size: 0.82em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--zone-color, #00d2ff);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  
+  .codex-zone-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    opacity: 0.45;
+    transition: opacity 0.14s ease;
+  }
+  
+  .codex-zone-header:hover .codex-zone-actions {
+    opacity: 1;
+  }
+  
+  .codex-zone-btn {
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: var(--lex-text-primary);
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-radius: 3px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.72em;
+  }
+  
+  .codex-zone-btn:hover {
+    border-color: var(--zone-color, #00d2ff);
+    color: #ffffff;
+  }
+  
+  .codex-zone-btn.codex-zone-del:hover {
+    border-color: #ff3344;
+    background: rgba(255, 51, 68, 0.25);
+    color: #ff6b78;
+  }
+  
+  .codex-zone-resize {
+    pointer-events: auto;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 18px;
+    height: 18px;
+    cursor: nwse-resize;
+    background: linear-gradient(
+      135deg,
+      transparent 50%,
+      color-mix(in srgb, var(--zone-color, #00d2ff) 65%, transparent) 50%
+    );
+    border-radius: 0 0 4px 0;
+    opacity: 0.55;
+    transition: opacity 0.14s ease;
+  }
+  
+  .codex-zone-resize:hover {
+    opacity: 1;
+  }
+  
+  /* Corner Radar Minimap */
+  .codex-minimap-toggle-btn.active {
+    border-color: var(--lex-accent) !important;
+    color: var(--lex-accent) !important;
+    background: var(--lex-accent-soft) !important;
+  }
+  
+  .codex-minimap-shell {
+    position: absolute;
+    right: 18px;
+    bottom: 16px;
+    z-index: 900;
+    background: rgba(11, 14, 20, 0.94);
+    border: 1px solid var(--lex-accent);
+    border-radius: 5px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75), 0 0 12px var(--lex-accent-soft);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  
+  .codex-minimap-shell.is-hidden {
+    display: none;
+  }
+  
+  .codex-minimap-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 8px;
+    background: var(--lex-panel-bg);
+    border-bottom: 1px solid var(--lex-border);
+    font-family: var(--lex-font-header);
+    font-size: 0.66em;
+    letter-spacing: 0.08em;
+    color: var(--lex-accent);
+    user-select: none;
+  }
+  
+  .codex-minimap-close {
+    background: transparent;
+    border: none;
+    color: var(--lex-text-muted);
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 1em;
+    line-height: 1;
+  }
+  
+  .codex-minimap-close:hover {
+    color: #ffffff;
+  }
+  
+  .codex-minimap-canvas {
+    display: block;
+    width: 220px;
+    height: 146px;
+    cursor: crosshair;
+  }
+  
+  /* Card Template Context Menu Row */
+  .codex-ctx-tpl-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  
+  .codex-ctx-tpl-del {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--lex-text-muted);
+    width: 24px;
+    height: 24px;
+    border-radius: 3px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.72em;
+    flex-shrink: 0;
+  }
+  
+  .codex-ctx-tpl-del:hover {
+    color: #ff6b78;
+    border-color: rgba(255, 51, 68, 0.5);
+    background: rgba(255, 51, 68, 0.14);
+  }
+  /* =========================================================
+   FIX: UTILITY BAR WRAP & SEARCH BAR BREATHING ROOM
+   ========================================================= */
+.codex-utility-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.codex-utility-bar .lex-search-bar {
+  flex: 1 1 240px !important;
+  min-width: 220px;
+}
+
+.codex-utility-bar .codex-type-filter,
+.codex-utility-bar .codex-rule-preset-select {
+  flex: 0 1 auto;
+  max-width: 145px;
+}
+
+.codex-utility-bar .lex-io-btn {
+  padding: 4px 7px;
+  white-space: nowrap;
+}

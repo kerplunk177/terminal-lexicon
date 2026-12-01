@@ -114,9 +114,28 @@
       </button>
     </div>
 
+    {{#if (ne activeBoard "all")}}
+      <button type="button" class="lex-io-btn" data-action="createZone" title="Add a Miro-Style Section Zone (Drag header to move cards inside together)">
+        <i class="fa-solid fa-vector-square"></i> + Zone
+      </button>
+    {{/if}}
+
+    <button type="button" class="lex-io-btn codex-minimap-toggle-btn {{#if minimapOpen}}active{{/if}}" data-action="toggleMinimap" title="Show / Hide Corner Radar Minimap">
+      <i class="fa-solid fa-map"></i>
+    </button>
+
     <button type="button" class="lex-io-btn codex-zoom-pill" data-action="resetZoom" title="Ctrl+Scroll: Zoom // Middle-Click: Pan // Click: Reset to 100%">
       {{zoomPercent}}%
     </button>
+
+    <div style="display: flex; gap: 3px;">
+      <button type="button" class="lex-io-btn codex-history-btn" data-action="undoAction" {{#unless canUndo}}disabled{{/unless}} title="{{#if undoLabel}}Undo: {{undoLabel}} (Ctrl+Z){{else}}Nothing to Undo (Ctrl+Z){{/if}}">
+        <i class="fa-solid fa-rotate-left"></i>
+      </button>
+      <button type="button" class="lex-io-btn codex-history-btn" data-action="redoAction" {{#unless canRedo}}disabled{{/unless}} title="{{#if redoLabel}}Redo: {{redoLabel}} (Ctrl+Y){{else}}Nothing to Redo (Ctrl+Y){{/if}}">
+        <i class="fa-solid fa-rotate-right"></i>
+      </button>
+    </div>
 
     <button type="button" class="lex-io-btn" data-action="tidyBoard" title="Arrange Cards Neatly (Keeps Current Card Sizes)">
       <i class="fa-solid fa-border-all"></i> Tidy
@@ -295,6 +314,27 @@
         <!-- SVG Connection Thread Layer -->
         <svg class="codex-thread-layer" width="{{stageWidth}}" height="{{stageHeight}}" style="width: {{stageWidth}}px; height: {{stageHeight}}px;"></svg>
 
+        <!-- Miro-Style Section Zones (Behind Cards) -->
+        {{#each zones as |zone|}}
+          <div class="codex-zone"
+               data-zone-id="{{zone.id}}"
+               data-zone-color="{{zone.color}}"
+               style="left: {{zone.x}}px; top: {{zone.y}}px; width: {{zone.width}}px; height: {{zone.height}}px; --zone-color: {{zone.color}};">
+            <div class="codex-zone-header" title="Drag to move zone & unlocked cards inside (Hold Alt to move frame only) // Double-click to edit">
+              <span class="codex-zone-title">{{zone.title}}</span>
+              <div class="codex-zone-actions">
+                <button type="button" class="codex-zone-btn" data-action="editZone" data-zone-id="{{zone.id}}" title="Rename or Recolor Zone">
+                  <i class="fa-solid fa-pen"></i>
+                </button>
+                <button type="button" class="codex-zone-btn codex-zone-del" data-action="deleteZone" data-zone-id="{{zone.id}}" title="Remove Zone (Cards remain intact)">
+                  <i class="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+            </div>
+            <div class="codex-zone-resize" title="Drag to resize section zone"></div>
+          </div>
+        {{/each}}
+
         <!-- Right & Bottom Edge Expansion Bars -->
         <button type="button" class="codex-expand-edge is-right" data-action="expandBoardRight" title="Expand Board to the Right">
           <i class="fa-solid fa-plus"></i>
@@ -307,9 +347,10 @@
         </button>
 
         {{#each cards as |card|}}
-          <article class="codex-pin-card {{#if card.collapsed}}is-collapsed{{/if}} {{#if card.isSelected}}is-lasso-selected{{/if}} {{#if card.isHidden}}is-hidden-clue{{/if}} {{#if card.hasBanner}}has-banner-pop{{/if}} {{#if card.tintBody}}has-body-tint{{/if}}" 
+          <article class="codex-pin-card {{#if card.collapsed}}is-collapsed{{/if}} {{#if card.isSelected}}is-lasso-selected{{/if}} {{#if card.locked}}is-locked{{/if}} {{#if card.isHidden}}is-hidden-clue{{/if}} {{#if card.hasBanner}}has-banner-pop{{/if}} {{#if card.tintBody}}has-body-tint{{/if}}" 
                    data-entity-key="{{card.key}}" 
                    data-base-width="{{card.baseWidth}}"
+                   data-locked="{{card.locked}}"
                    data-links="{{card.threadTargets}}"
                    data-tags="{{card.tagsCsv}}"
                    data-search="{{card.searchBlob}}"
@@ -374,6 +415,9 @@
                 {{/if}}
                 <button type="button" class="codex-ctrl-btn" data-action="broadcastCard" title="Post Card to Chat">
                   <i class="fa-solid fa-comment-dots"></i>
+                </button>
+                <button type="button" class="codex-ctrl-btn {{#if card.locked}}is-card-locked-btn{{/if}}" data-action="toggleCardLock" title="{{#if card.locked}}Position Locked (Click to Unlock){{else}}Lock Card Position{{/if}}">
+                  <i class="fa-solid {{#if card.locked}}fa-lock{{else}}fa-lock-open{{/if}}"></i>
                 </button>
                 <button type="button" class="codex-ctrl-btn" data-action="editEntity" title="Edit Card">
                   <i class="fa-solid fa-pen"></i>
@@ -731,7 +775,9 @@
 
               </div>
 
-              <div class="codex-resize-handle" title="Drag to resize card & scale text"></div>
+              {{#unless card.locked}}
+                <div class="codex-resize-handle" title="Drag to resize card & scale text"></div>
+              {{/unless}}
             {{/unless}}
           </article>
         {{else}}
@@ -742,5 +788,16 @@
         {{/each}}
       </div>
     </section>
+
+    <!-- Toggleable Corner Minimap -->
+    <div class="codex-minimap-shell {{#unless minimapOpen}}is-hidden{{/unless}}">
+      <div class="codex-minimap-header">
+        <span><i class="fa-solid fa-map"></i> RADAR</span>
+        <button type="button" class="codex-minimap-close" data-action="toggleMinimap" title="Hide Minimap">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <canvas class="codex-minimap-canvas" width="220" height="146" title="Click or drag inside radar to jump across the board"></canvas>
+    </div>
   </div>
 </div>

@@ -48,6 +48,11 @@
           </button>
         {{/unless}}
         {{#if isGM}}
+          {{#unless isExternal}}
+            <button type="button" class="lex-gm-decrypt-btn lex-push-table-btn" data-action="pushToPlayers" title="Push Entry Live to All Players' Screens">
+              <i class="fa-solid fa-tower-broadcast"></i>
+            </button>
+          {{/unless}}
           <button type="button" class="lex-gm-decrypt-btn" data-action="pinToCodex" title="Pin to Codex Board">
             <i class="fa-solid fa-thumbtack"></i>
           </button>
@@ -105,6 +110,27 @@
           {{#unless enrichedBlurb}}
             <p class="lex-empty">No additional details recorded.</p>
           {{/unless}}
+        {{/if}}
+
+        {{#if backlinks.length}}
+          <details class="lex-backlinks-section" open>
+            <summary class="lex-backlinks-header">
+              <i class="fa-solid fa-link"></i> REFERENCED IN ({{backlinks.length}})
+            </summary>
+            <div class="lex-backlinks-grid">
+              {{#each backlinks}}
+                <button type="button"
+                        class="lex-backlink-item"
+                        data-source="{{this.source}}"
+                        data-key="{{this.key}}"
+                        data-board-id="{{this.boardId}}">
+                  <i class="{{this.icon}}" style="color: {{this.color}};"></i>
+                  <span class="lex-backlink-name">{{this.name}}</span>
+                  <span class="lex-backlink-badge">{{this.badge}}</span>
+                </button>
+              {{/each}}
+            </div>
+          </details>
         {{/if}}
       {{/if}}
     </section>

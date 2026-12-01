@@ -5,7 +5,7 @@ import { DecryptFX } from "../ui/decrypt-fx.js";
 import { LexiconMatrixApp } from "./lexicon-matrix.js";
 import { CampaignCodexApp } from "./campaign-codex.js";
 
-const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
 export class LexiconViewerApp extends HandlebarsApplicationMixin(ApplicationV2) {
   constructor(termKey, options = {}) {
@@ -13,6 +13,7 @@ export class LexiconViewerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     this.termKey = termKey;
     this.externalDoc = options.externalDoc || null;
     this.atlasMeta = options.atlasMeta || null;
+    this.playDecrypt = Boolean(options.playDecrypt);
   }
 
   static DEFAULT_OPTIONS = {
@@ -34,7 +35,8 @@ export class LexiconViewerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       copyTag: LexiconViewerApp.prototype._onCopyTag,
       openNativeJournal: LexiconViewerApp.prototype._onOpenNativeJournal,
       locateOnAtlas: LexiconViewerApp.prototype._onLocateOnAtlas,
-      pinToCodex: LexiconViewerApp.prototype._onPinToCodex
+      pinToCodex: LexiconViewerApp.prototype._onPinToCodex,
+      pushToPlayers: LexiconViewerApp.prototype._onPushToPlayers
     }
   };
 
@@ -45,7 +47,7 @@ export class LexiconViewerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     }
   };
 
-  static open(termKey, atlasMeta = null) {
+  static open(termKey, atlasMeta = null, options = {}) {
     const entry = window.TerminalLexicon.lookup(termKey);
     if (!entry) return null;
 
@@ -54,11 +56,12 @@ export class LexiconViewerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       existing.termKey = entry.key;
       existing.externalDoc = null;
       existing.atlasMeta = atlasMeta;
+      existing.playDecrypt = Boolean(options.playDecrypt);
       existing.render({ force: true });
       return existing;
     }
 
-    return new this(entry.key, { atlasMeta }).render({ force: true });
+    return new this(entry.key, { atlasMeta, playDecrypt: Boolean(options.playDecrypt) }).render({ force: true });
   }
 
   static openExternalJournalPage(pageDoc, atlasMeta = null) {
@@ -120,6 +123,91 @@ export class LexiconViewerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       if (doc.documentName === "JournalEntry") return doc.pages?.contents?.[0] || null;
     } catch {}
     return null;
+  }
+
+  /**
+   * Scans accessible Lexicon entries and Codex cards for any @g[...] mentions of this entry.
+   */
+  async _findBacklinks(targetKey) {
+    const backlinks = [];
+    if (!targetKey) return backlinks;
+
+    const targetEntry = window.TerminalLexicon.lookup(targetKey);
+    const matchKeys = new Set([targetKey.toLowerCase()]);
+    if (targetEntry?.aliases) {
+      for (const a of targetEntry.aliases) {
+        const clean = a.trim().toLowerCase();
+        if (clean) {
+          matchKeys.add(clean);
+          matchKeys.add(clean.replace(/\s+/g, "_"));
+        }
+      }
+    }
+
+    const pattern = /@g\[([^\]]+)\]/gi;
+    const textMatchesTarget = (txt) => {
+      if (!txt || !txt.toLowerCase().includes("@g[")) return false;
+      pattern.lastIndex = 0;
+      let m;
+      while ((m = pattern.exec(txt)) !== null) {
+        const found = m[1].trim().toLowerCase();
+        if (matchKeys.has(found) || matchKeys.has(found.replace(/\s+/g, "_"))) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // 1. Other Lexicon entries
+    const archive = await GlossaryDB.getArchiveJournal();
+    for (const [k, item] of window.TerminalLexicon.registry.entries()) {
+      if (k === targetKey.toLowerCase()) continue;
+      if (item.encrypted && !game.user.isGM) continue;
+
+      let fullText = item.blurb || "";
+      const page = archive?.pages.get(item.pageId);
+      if (page) {
+        const fd = page.getFlag(GlossaryDB.FLAG_SCOPE, "termData") || {};
+        fullText += " " + (fd.description || "");
+      }
+
+      if (textMatchesTarget(fullText)) {
+        const cat = getCategory(item.category);
+        backlinks.push({
+          source: "lexicon",
+          key: k,
+          name: item.name,
+          icon: item.customIcon || cat.icon,
+          color: cat.accentColor,
+          badge: item.encrypted ? `${cat.terminalCode} (LOCKED)` : cat.terminalCode
+        });
+      }
+    }
+
+    // 2. Accessible Campaign Codex cards
+    const allCards = await CodexDB.getAllEntities();
+    const boards = await CodexDB.getBoards();
+    const boardMap = Object.fromEntries(boards.map((b) => [b.id, b.name]));
+
+    for (const [cKey, ent] of Object.entries(allCards)) {
+      if (ent.hidden && !game.user.isGM) continue;
+      const combined = `${ent.frontmatter?.pitch || ""} ${ent.deepLore || ""}`;
+      if (textMatchesTarget(combined)) {
+        const meta = CampaignCodexApp.TYPE_META[ent.type] || CampaignCodexApp.TYPE_META.note;
+        backlinks.push({
+          source: "codex",
+          key: cKey,
+          boardId: ent.board,
+          name: ent.name,
+          icon: ent.customIcon || meta.icon,
+          color: ent.customColor || meta.color,
+          badge: boardMap[ent.board] || "Board"
+        });
+      }
+    }
+
+    backlinks.sort((a, b) => a.name.localeCompare(b.name));
+    return backlinks;
   }
 
   async _prepareContext() {
@@ -193,9 +281,11 @@ export class LexiconViewerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     const enrichedBlurb = formattedBlurb
       ? await TextEditorImpl.enrichHTML(formattedBlurb, { async: true })
       : "";
-    const enrichedDescription = formattedDesc
+      const enrichedDescription = formattedDesc
       ? await TextEditorImpl.enrichHTML(formattedDesc, { async: true })
       : "";
+
+    const backlinks = await this._findBacklinks(entry.key);
 
     return {
       isExternal: false,
@@ -212,6 +302,7 @@ export class LexiconViewerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       enrichedBlurb,
       enrichedDescription,
       hasDescription: Boolean(formattedDesc && formattedDesc.trim()),
+      backlinks,
       canLocateOnAtlas: Boolean(this.atlasMeta) || this._hasAtlasLocation(entry.name, entry.key),
       isGM: game.user.isGM
     };
@@ -227,6 +318,98 @@ export class LexiconViewerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     if (cipherTarget) {
       DecryptFX.renderEncrypted(cipherTarget, 160);
     }
+
+    // Play incoming decrypt animation when pushed to players via socket
+    if (this.playDecrypt) {
+      this.playDecrypt = false;
+      const shell = html.querySelector(".lex-viewer-shell");
+      if (shell && !game.settings.get("terminal-lexicon", "disableTerminalFx")) {
+        shell.classList.remove("lex-pushed-reveal");
+        void shell.offsetWidth;
+        shell.classList.add("lex-pushed-reveal");
+
+        const titleEl = html.querySelector(".lex-viewer-title");
+        if (titleEl) {
+          const finalText = titleEl.textContent || "";
+          const glyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&*";
+          let frame = 0;
+          const totalFrames = 14;
+          const iv = setInterval(() => {
+            frame++;
+            const revealed = Math.floor((frame / totalFrames) * finalText.length);
+            titleEl.textContent = finalText
+              .split("")
+              .map((ch, idx) =>
+                idx < revealed || ch === " " ? ch : glyphs[Math.floor(Math.random() * glyphs.length)]
+              )
+              .join("");
+            if (frame >= totalFrames) {
+              clearInterval(iv);
+              titleEl.textContent = finalText;
+            }
+          }, 30);
+        }
+      }
+    }
+
+    // Backlink Navigation
+    html.querySelectorAll(".lex-backlink-item").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const source = btn.dataset.source;
+        const targetKey = btn.dataset.key;
+
+        if (source === "lexicon") {
+          LexiconViewerApp.open(targetKey);
+        } else if (source === "codex") {
+          const boardId = btn.dataset.boardId;
+          const codexApp = CampaignCodexApp.open();
+          if (boardId && codexApp.activeBoard !== "all" && codexApp.activeBoard !== boardId) {
+            codexApp.activeBoard = boardId;
+            await game.user?.setFlag("terminal-lexicon", "lastBoard", boardId);
+            await codexApp.render({ force: true });
+          }
+          setTimeout(() => {
+            codexApp._onFocusCard(e, { dataset: { entityKey: targetKey } });
+          }, 80);
+        }
+      });
+    });
+  }
+
+  async _onPushToPlayers(event, target) {
+    event.stopPropagation();
+    if (!game.user.isGM || !this.termKey) return;
+
+    const entry = window.TerminalLexicon.lookup(this.termKey);
+    if (!entry) return;
+
+    if (entry.encrypted) {
+      const unlockAndPush = await DialogV2.confirm({
+        window: { title: `Unlock & Push "${entry.name}"?` },
+        content: `<p><strong>${entry.name}</strong> is currently locked. Unlock it for players and push it to their screens now?</p>`,
+        rejectClose: false
+      });
+      if (!unlockAndPush) return;
+
+      await GlossaryDB.toggleEncryption(this.termKey, false);
+      this.render();
+      // Give the settings broadcast a beat to hydrate player clients before opening the window
+      setTimeout(() => {
+        game.socket.emit("module.terminal-lexicon", {
+          action: "pushDossier",
+          termKey: this.termKey
+        });
+      }, 250);
+    } else {
+      game.socket.emit("module.terminal-lexicon", {
+        action: "pushDossier",
+        termKey: this.termKey
+      });
+    }
+
+    ui.notifications.info(`Pushed "${entry.name}" to all connected players.`);
   }
 
   async _onToggleLock(event, target) {
@@ -301,8 +484,9 @@ export class LexiconViewerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     }
 
     const archive = await GlossaryDB.getArchiveJournal();
-    if (!archive) return;
-    archive.sheet.render(true, { pageId: entry?.pageId });
+    if (archive) {
+      window.TerminalLexicon.openNativeJournal(archive, { pageId: entry?.pageId });
+    }
   }
 
   async _onLocateOnAtlas(event, target) {

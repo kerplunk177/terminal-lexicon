@@ -1,0 +1,140 @@
+<div class="lex-matrix-shell lex-encyclopedia-shell">
+  <!-- Left Rail: Categories & Tag Filter -->
+  <aside class="lex-rail">
+    <div class="lex-rail-title">CATEGORIES</div>
+    <button type="button"
+            class="lex-filter-item {{#if (eq selectedCategory 'all')}}active{{/if}}"
+            data-category="all">
+      <i class="fa-solid fa-layer-group"></i>
+      <span style="flex: 1;">All Unlocked</span>
+      <span class="codex-scene-count">{{totalUnlocked}}</span>
+    </button>
+
+    {{#each categories}}
+      <button type="button"
+              class="lex-filter-item {{#if (eq ../selectedCategory this.id)}}active{{/if}}"
+              data-category="{{this.id}}">
+        <i class="{{this.icon}}" style="color: {{this.accentColor}};"></i>
+        <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{this.label}}</span>
+        <span class="codex-scene-count">{{this.count}}</span>
+      </button>
+    {{/each}}
+
+    {{#if allTags.length}}
+      <div class="lex-rail-title" style="margin-top: 14px;">TAGS</div>
+      <div class="lex-encyc-tag-cloud">
+        {{#each allTags}}
+          <button type="button"
+                  class="lex-encyc-tag-filter {{#if this.active}}active{{/if}}"
+                  data-tag-lower="{{this.lower}}">
+            #{{this.tag}} <span style="opacity: 0.6;">{{this.count}}</span>
+          </button>
+        {{/each}}
+      </div>
+    {{/if}}
+  </aside>
+
+  <!-- Middle Column: Unlocked Entries List -->
+  <section class="lex-directory">
+    <div class="lex-dir-header">
+      <span class="lex-header-label">ENTRIES ({{terms.length}})</span>
+    </div>
+
+    <div class="lex-search-bar">
+      <i class="fa-solid fa-magnifying-glass"></i>
+      <input type="text" class="lex-search-input" value="{{searchQuery}}" placeholder="Search unlocked lore..." autocomplete="off" />
+    </div>
+
+    <div class="lex-term-list">
+      {{#each terms}}
+        <div class="lex-term-row {{#if (eq ../activeEntry.key this.key)}}selected{{/if}}"
+             data-key="{{this.key}}"
+             data-search="{{this.searchBlob}}">
+          <i class="{{this.displayIcon}} lex-term-cat-icon" style="color: {{this.categoryObj.accentColor}};"></i>
+          <span class="lex-term-name">{{this.name}}</span>
+        </div>
+      {{else}}
+        <div class="lex-empty">No unlocked entries match your current filter.</div>
+      {{/each}}
+    </div>
+  </section>
+
+  <!-- Right Column: Read-Only Dossier Pane -->
+  <main class="lex-editor-pane lex-encyc-reader">
+    {{#if activeEntry}}
+      <div class="lex-viewer-shell" data-category="{{activeEntry.category.id}}" style="border: none; background: transparent; padding: 0;">
+        <header class="lex-viewer-header" style="padding: 0 0 12px 0; margin-bottom: 14px;">
+          <div class="lex-viewer-title-block">
+            <div class="lex-badge">
+              <i class="{{activeEntry.displayIcon}}"></i>
+              <span>{{activeEntry.category.label}}</span>
+            </div>
+            <h2 class="lex-viewer-title">{{activeEntry.name}}</h2>
+            {{#if activeEntry.aliases.length}}
+              <div class="lex-viewer-aliases">
+                <span class="lex-alias-label">AKA:</span> {{join activeEntry.aliases ", "}}
+              </div>
+            {{/if}}
+            {{#if activeEntry.tags.length}}
+              <div class="anchor-tags" style="margin-top: 6px;">
+                {{#each activeEntry.tags}}
+                  <span class="codex-tag lex-tag-pill" data-lex-tag="{{this}}">#{{this}}</span>
+                {{/each}}
+              </div>
+            {{/if}}
+          </div>
+
+          <div class="lex-viewer-gm-bar">
+            <button type="button" class="lex-gm-decrypt-btn lex-encyc-open-journal" title="Open in Standard Foundry Journal">
+              <i class="fa-solid fa-book-open"></i>
+            </button>
+          </div>
+        </header>
+
+        <section class="lex-viewer-body" style="padding: 0;">
+          {{#if activeEntry.enrichedBlurb}}
+            <div class="lex-viewer-blurb">
+              {{{activeEntry.enrichedBlurb}}}
+            </div>
+          {{/if}}
+
+          {{#if activeEntry.hasDescription}}
+            <div class="lex-viewer-description">
+              {{{activeEntry.enrichedDescription}}}
+            </div>
+          {{else}}
+            {{#unless activeEntry.enrichedBlurb}}
+              <p class="lex-empty">No additional details recorded.</p>
+            {{/unless}}
+          {{/if}}
+
+          {{#if activeEntry.backlinks.length}}
+            <details class="lex-backlinks-section" open>
+              <summary class="lex-backlinks-header">
+                <i class="fa-solid fa-link"></i> REFERENCED IN ({{activeEntry.backlinks.length}})
+              </summary>
+              <div class="lex-backlinks-grid">
+                {{#each activeEntry.backlinks}}
+                  <button type="button"
+                          class="lex-backlink-item"
+                          data-source="{{this.source}}"
+                          data-key="{{this.key}}"
+                          data-board-id="{{this.boardId}}">
+                    <i class="{{this.icon}}" style="color: {{this.color}};"></i>
+                    <span class="lex-backlink-name">{{this.name}}</span>
+                    <span class="lex-backlink-badge">{{this.badge}}</span>
+                  </button>
+                {{/each}}
+              </div>
+            </details>
+          {{/if}}
+        </section>
+      </div>
+    {{else}}
+      <div class="lex-no-selection">
+        <i class="fa-solid fa-book-atlas"></i>
+        <p>No unlocked Lexicon entries yet.</p>
+      </div>
+    {{/if}}
+  </main>
+</div>
