@@ -13,7 +13,7 @@ jobs:
           -H "Content-Type: application/json" \
           -H "Authorization: ${{ secrets.FOUNDRY_TOKEN }}" \
           -d '{
-            "id": "aoe-easy-resolve",
+            "id": "terminal-lexicon",
             "dry-run": false,
             "release": {
               "version": "${{ github.event.release.tag_name }}",
