@@ -3,7 +3,7 @@
     "title": "Terminal Lexicon",
     "socket": true,
     "description": "An in-universe CRT terminal glossary with nested hovers, encrypted clearance states, and headless GM worldbuilding tools.",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "compatibility": {
       "minimum": "14",
       "verified": "14",
@@ -27,6 +27,6 @@
       }
     ],
     "manifest": "https://raw.githubusercontent.com/kerplunk177/terminal-lexicon/main/module.json",
-    "download": "https://github.com/kerplunk177/terminal-lexicon/releases/download/1.0.2/module.zip",
+    "download": "https://github.com/kerplunk177/terminal-lexicon/releases/download/1.0.3/module.zip",
     "flags": {}
   }

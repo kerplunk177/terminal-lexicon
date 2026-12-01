@@ -8,6 +8,7 @@ import { LexiconViewerApp } from "./apps/lexicon-viewer.js";
 import { CampaignCodexApp } from "./apps/campaign-codex.js";
 import { CodexDB } from "./codex-db.js";
 import { CodexAPI } from "./api.js";
+import { JournalAutoLinker } from "./ui/journal-autolinker.js";
 
 window.TerminalLexicon = {
   registry: new Map(),
@@ -1040,6 +1041,7 @@ Hooks.once("ready", () => {
   window.TerminalLexicon.startDOMObserver();
   window.TerminalLexicon.initRedactionClickHandler();
   window.TerminalLexicon.initQuickInsertBridge();
+  JournalAutoLinker.init();
 
   // Native Socket Listener: GM "Show to Players" Push-to-Table
   game.socket.on("module.terminal-lexicon", (data) => {

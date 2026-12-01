@@ -3360,3 +3360,106 @@ body.lex-theme-fantasy .codex-thread-line {
   padding: 4px 7px;
   white-space: nowrap;
 }
+/* =========================================================
+   JOURNAL AUTO-LINKER PREVIEW DIALOG
+   ========================================================= */
+   .lex-autolink-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  
+  .lex-autolink-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    padding: 8px 10px;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid var(--lex-border, rgba(255, 255, 255, 0.12));
+    border-radius: 5px;
+    font-size: 0.84em;
+  }
+  
+  .lex-autolink-options label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    user-select: none;
+  }
+  
+  .lex-autolink-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.84em;
+  }
+  
+  .lex-autolink-bulk-btns {
+    display: flex;
+    gap: 4px;
+  }
+  
+  .lex-autolink-list {
+    max-height: 310px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-right: 4px;
+  }
+  
+  .lex-autolink-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--lex-border, rgba(255, 255, 255, 0.1));
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  
+  .lex-autolink-row:hover {
+    border-color: var(--lex-accent, #00d2ff);
+    background: rgba(0, 210, 255, 0.06);
+  }
+  
+  .lex-autolink-row-info {
+    flex: 1;
+    min-width: 0;
+  }
+  
+  .lex-autolink-row-top {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 0.9em;
+  }
+  
+  .lex-autolink-row-top code {
+    font-size: 0.82em;
+    opacity: 0.72;
+  }
+  
+  .lex-autolink-row-samples {
+    font-size: 0.76em;
+    opacity: 0.7;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  
+  .lex-autolink-count {
+    font-family: var(--font-mono, monospace);
+    font-size: 0.78em;
+    opacity: 0.8;
+    white-space: nowrap;
+  }
+  
+  .lex-autolink-empty {
+    text-align: center;
+    padding: 24px 12px;
+    opacity: 0.7;
+  }
